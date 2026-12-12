@@ -1,0 +1,23 @@
+{
+  "name": "Joint conflict",
+  "description": "Worked example with R1 unavailable in slot 1: each task fits alone, but A and D both need R2 in slot 1.",
+  "map": [
+    "S.~~A",
+    ".###.",
+    "....B",
+    ".###.",
+    "C...D"
+  ],
+  "costs": {"normal": 1, "slow": 5},
+  "slots": [16, 12, 16],
+  "robots": [
+    {"id": "R1", "available_slots": [2, 3]},
+    {"id": "R2", "available_slots": [1, 2, 3]}
+  ],
+  "tasks": [
+    {"id": "A", "pickup": "A", "allowed_slots": [1]},
+    {"id": "B", "pickup": "B", "after": ["A"]},
+    {"id": "C", "pickup": "C", "eligible_robots": ["R2"]},
+    {"id": "D", "pickup": "D", "latest_slot": 2}
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "Slot 1 too short",
+  "description": "Worked example with slot 1 cut to 15 minutes: tasks A and D fit no slot.",
+  "map": [
+    "S.~~A",
+    ".###.",
+    "....B",
+    ".###.",
+    "C...D"
+  ],
+  "costs": {"normal": 1, "slow": 5},
+  "slots": [15, 12, 16],
+  "robots": [
+    {"id": "R1", "available_slots": [1, 2, 3]},
+    {"id": "R2", "available_slots": [1, 2, 3]}
+  ],
+  "tasks": [
+    {"id": "A", "pickup": "A", "allowed_slots": [1]},
+    {"id": "B", "pickup": "B", "after": ["A"]},
+    {"id": "C", "pickup": "C", "eligible_robots": ["R2"]},
+    {"id": "D", "pickup": "D", "latest_slot": 2}
+  ]
+}

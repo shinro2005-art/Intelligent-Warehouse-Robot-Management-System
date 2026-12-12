@@ -1,0 +1,23 @@
+{
+  "name": "Unreachable pickup",
+  "description": "Worked example with pickup D walled in.",
+  "map": [
+    "S.~~A",
+    ".###.",
+    "....B",
+    ".####",
+    "C..#D"
+  ],
+  "costs": {"normal": 1, "slow": 5},
+  "slots": [16, 12, 16],
+  "robots": [
+    {"id": "R1", "available_slots": [1, 2, 3]},
+    {"id": "R2", "available_slots": [1, 2, 3]}
+  ],
+  "tasks": [
+    {"id": "A", "pickup": "A", "allowed_slots": [1]},
+    {"id": "B", "pickup": "B", "after": ["A"]},
+    {"id": "C", "pickup": "C", "eligible_robots": ["R2"]},
+    {"id": "D", "pickup": "D", "latest_slot": 2}
+  ]
+}

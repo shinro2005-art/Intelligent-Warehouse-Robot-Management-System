@@ -1,0 +1,29 @@
+{
+  "name": "Too many tasks (timeout)",
+  "description": "13 interchangeable tasks for 12 robot-slot pairs. Infeasible by counting, but a complete search needs hours to prove it.",
+  "map": [
+    "SABCDEF",
+    "GHIJKLM"
+  ],
+  "slots": [20, 20, 20, 20],
+  "robots": [
+    {"id": "R1"},
+    {"id": "R2"},
+    {"id": "R3"}
+  ],
+  "tasks": [
+    {"id": "A", "pickup": "A"},
+    {"id": "B", "pickup": "B"},
+    {"id": "C", "pickup": "C"},
+    {"id": "D", "pickup": "D"},
+    {"id": "E", "pickup": "E"},
+    {"id": "F", "pickup": "F"},
+    {"id": "G", "pickup": "G"},
+    {"id": "H", "pickup": "H"},
+    {"id": "I", "pickup": "I"},
+    {"id": "J", "pickup": "J"},
+    {"id": "K", "pickup": "K"},
+    {"id": "L", "pickup": "L"},
+    {"id": "M", "pickup": "M"}
+  ]
+}
