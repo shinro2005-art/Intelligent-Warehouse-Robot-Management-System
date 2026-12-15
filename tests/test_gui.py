@@ -88,7 +88,7 @@ def test_playback_and_route_view(app):
     assert app.minute == app.simulation.total
     app.algorithm.set("BFS")
     app.view_route()
-    assert "4 moves  /  12 min" in app.route_text.cget("text")
+    assert "No attachment: 12 min one way" in app.route_text.cget("text")
     app.toggle_play()
     app.update()
     assert app.playing
@@ -128,3 +128,47 @@ def test_edit_during_planning_marks_the_result_as_outdated(app):
     app.inputs.slot_texts[0].set("15")
     wait(app)
     assert app.stale and app.simulation is None
+
+
+def test_walls_weights_and_movement(app):
+    app.tool.set("wall")
+    app.paint((0, 0), dragging=False, offset=(0.5, 0.95))  # right edge of S
+    assert app.doc["walls"] == [[0, 0, 0, 1]] and app.stale
+    app.paint((0, 1), dragging=True, offset=(0.95, 0.5))  # dragging adds more
+    assert app.doc["walls"] == [[0, 0, 0, 1], [0, 1, 1, 1]]
+    app.paint((0, 0), dragging=False, offset=(0.5, 0.95))  # a click removes
+    app.paint((0, 1), dragging=True, offset=(0.95, 0.5))  # and so does the drag
+    assert "walls" not in app.doc
+    app.paint((0, 0), dragging=False, offset=(0.05, 0.5))  # outer border
+    assert "walls" not in app.doc
+
+    app.tool.set("weight")
+    app.weight.set("2.5")
+    app.paint((1, 4), dragging=False)
+    assert app.doc["weights"][1][4] == 2.5
+    app.paint((1, 1), dragging=False)  # an obstacle keeps no weight
+    assert app.doc["weights"][1][1] is None
+
+    app.diagonal.set(True)
+    app.kit_box.set("Jet thrust")
+    app._set_movement()
+    assert app.doc["movement"] == {"diagonal": True, "attachment": "jet"}
+    app.recompute()
+    wait(app)
+    assert app.plan.scenario.attachment == "jet" and app.plan.scenario.diagonal
+    assert app.route.attachment == "jet"
+    assert len(app.route_table.get_children()) == 8  # 7 algorithms + shortest
+    assert len(app.kit_table.get_children()) == 4
+
+
+def test_random_maze_and_red_comet(app):
+    app.new_maze(size=8, seed="3", pickups=3, zones=True)
+    wait(app)
+    assert app.doc["walls"] and app.plan.status is Status.FEASIBLE
+    app.load(DEFAULT_SCENARIO.parent / "red_comet.json")
+    wait(app)
+    app.select_task("A")
+    assert app.race.longer_but_faster
+    assert "Red Comet" in app.route_text.cget("text")
+    app.show_shortest.set(True)
+    app.draw_overlay()

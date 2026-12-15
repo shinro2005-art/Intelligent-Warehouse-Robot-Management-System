@@ -36,6 +36,11 @@ globally optimal schedules, and pickup or unloading times.
 | Feasible | A timetable that satisfies all constraints exists and was found |
 | Infeasible | Complete search proved that no such timetable exists |
 | Timeout | The search was stopped early; nothing is proved |
+| Wall | Thin wall on the edge between two neighbouring cells, as in a Micromouse maze |
+| Weight | Difficulty of a cell's floor: minutes the robot without attachment needs to enter it |
+| Attachment | Equipment fitted to a robot (wheels, tracks, flight unit, jet) that changes its speed |
+| Heading | Direction of the robot's last move; matters when turning takes time |
+| Red Comet effect | The fastest route is longer than the shortest one (Micromouse contest 2017) |
 
 ### 1.4 Reference
 
@@ -82,9 +87,9 @@ Routes and scheduling domains are recomputed when the input changes.
 
 | ID | Requirement |
 | --- | --- |
-| FR-06 | Robots move one cell up, down, left or right. They never enter obstacles or leave the map. |
-| FR-07 | The system implements BFS, DFS, UCS, Greedy Best-First Search and A*. States, actions, successors, goal test and path cost are derived from the grid. |
-| FR-08 | A* and Greedy use the Manhattan distance times the minimum cost per move. |
+| FR-06 | Robots move one cell up, down, left or right. They never enter obstacles, cross walls or leave the map. Diagonal moves: FR-32. |
+| FR-07 | The system implements BFS, DFS, UCS, Greedy Best-First Search and A* (Flood Fill and Explore: FR-35, 36). States, actions, successors, goal test and path cost are derived from the grid. |
+| FR-08 | A* and Greedy use the Manhattan distance (octile distance with diagonal moves) times the minimum cost per move. |
 | FR-09 | The output is a route or "no path", the number of moves, the total travel time, the number of expanded nodes and the runtime. |
 | FR-10 | All algorithms handle start = goal (0 moves, cost 0), unreachable goals and weighted terrain. |
 | FR-11 | UCS and A* return the same, optimal cost. BFS returns a route with the fewest moves. |
@@ -110,7 +115,7 @@ Routes and scheduling domains are recomputed when the input changes.
 | FR-21 | Every timetable is checked by code that is independent of the solver. |
 | FR-22 | The user can change the map, slots, robots and tasks in the window and recompute. Until then, the old timetable is marked as outdated. |
 | FR-23 | The simulator shows each round trip on the map in its assigned slot, with playback and a time slider. |
-| FR-24 | The window compares the five search algorithms on the selected route and the CSP methods on the current input. |
+| FR-24 | The window compares the seven search algorithms on the selected route and the CSP methods on the current input. |
 | FR-25 | Planning, route comparison and the demonstration are also available on the command line. |
 
 ### 3.5 Experiments
@@ -120,6 +125,23 @@ Routes and scheduling domains are recomputed when the input changes.
 | FR-26 | Experiment 1 compares the five algorithms on identical 10 × 10, 20 × 20 and 50 × 50 maps with uniform and weighted costs, different obstacle densities and unreachable goals. |
 | FR-27 | Experiment 2 compares the CSP methods on identical feasible and infeasible instances with increasing numbers of tasks, robots and constraints. |
 | FR-28 | The inputs are stored in the project and can be regenerated from fixed seeds. |
+
+### 3.6 Micromouse extension
+
+| ID | Requirement |
+| --- | --- |
+| FR-29 | A map can have thin walls between neighbouring cells in addition to obstacle cells. Both can be switched on and off in the window. |
+| FR-30 | Every cell can have its own positive weight instead of the fixed normal and slow costs. |
+| FR-31 | Pickups can be placed on any free cell. A generator creates random mazes (size, seed, openness, obstacles, weight range, floor zones, pickups, robots, slots). |
+| FR-32 | Robots can optionally move diagonally. A diagonal move is allowed only if it touches no wall and no obstacle (no corner cutting). |
+| FR-33 | Five attachments are available: none, racing wheels, crawler tracks, flight unit and jet thrust. Each has its own speed, floor sensitivity, turning time and setup time. Without attachment the cost model of FR-03 holds exactly. |
+| FR-34 | When turning takes time, the heading is part of the search state, and every optimal algorithm returns the fastest route including turns. |
+| FR-35 | Flood Fill computes the cost-to-go of every state from the goal and follows it from the start. It is optimal. |
+| FR-36 | Explore runs a flood fill in a maze whose walls and obstacles are unknown until the robot is next to them, and returns the walk it drove. |
+| FR-37 | For any route, the system compares the shortest route (minimum distance) with the fastest one and reports whether the fastest is longer (Red Comet effect). |
+| FR-38 | The planner can use one attachment for all trips or choose the fastest attachment for every trip, and reports the round trip with each attachment. |
+| FR-39 | The validator also checks walls, the diagonal rule and the travel time of the chosen attachment. |
+| FR-40 | Experiment 3 compares the seven algorithms, the attachments in different environments, the effect of diagonal moves and the frequency of the Red Comet effect on stored mazes. |
 
 ## 4. Non-functional requirements
 
@@ -164,6 +186,23 @@ Routes and scheduling domains are recomputed when the input changes.
 | `tasks[].eligible_robots` | Optional; default: all robots |
 | `tasks[].allowed_slots`, `earliest_slot`, `latest_slot` | Optional; a slot must satisfy all that are given |
 | `tasks[].after` | Optional; tasks that must run in an earlier slot |
+| `walls` | Optional; list of `[row, column, row, column]`, the two cells on either side of a wall |
+| `maze` | Instead of `map` and `walls`: the map drawn as an ASCII maze (see below) |
+| `weights` | Optional; one row of numbers per map row. `null` keeps the cost of the symbol; values at obstacles are ignored |
+| `movement.diagonal` | Optional, default `false`; allow diagonal moves |
+| `movement.attachment` | Optional, default `basic`; `auto` or one of `basic`, `wheels`, `tracks`, `drone`, `jet` |
+
+An ASCII maze has 2 × rows + 1 lines of 4 × columns + 1 characters. Each cell
+is three characters wide with its symbol in the middle (a blank is a normal
+cell); `|` between two cells and `---` below a cell are walls:
+
+```
++---+---+---+
+| S     | A |
++   +---+   +
+|     ~ | B |
++---+---+---+
+```
 
 ## 6. Acceptance tests
 
@@ -182,3 +221,11 @@ Routes and scheduling domains are recomputed when the input changes.
 | The validator finds each kind of error | FR-21 | `test_validator_finds_each_kind_of_error` |
 | Each trip is simulated in its slot | FR-23 | `test_simulated_trips_match_the_timetable`, `test_robot_positions` |
 | Experiment inputs are reproducible | FR-28 | `test_stored_search_instances_are_reproducible`, `test_stored_csp_instances_have_the_expected_status` |
+| Walls, weights, ASCII mazes | FR-29, 30 | `test_maze.py::test_walls_block_moves_but_not_the_other_way_round`, `test_ascii_maze_round_trip`, `test_weights_replace_the_symbol_costs` |
+| Generated mazes are connected and reproducible | FR-31 | `test_generated_mazes`, `test_stored_sample_scenarios_are_reproducible` |
+| No corner cutting | FR-32 | `test_diagonal_moves_never_cut_a_corner` |
+| Optimal with turns, diagonals and attachments | FR-33 to 35 | `test_against_the_oracle_with_walls_turns_and_diagonals`, `test_heuristic_is_consistent_with_turns_and_diagonals` |
+| Exploring an unknown maze | FR-36 | `test_exploring_drives_into_dead_ends_the_flood_fill_avoids` |
+| Red Comet maze | FR-37 | `test_red_comet_maze`, `test_cli_race_and_maze` |
+| Fastest attachment per trip | FR-38 | `test_auto_picks_the_fastest_attachment_per_trip`, `test_every_attachment_wins_somewhere` |
+| Validation of walls, corners and times | FR-39 | `test_validator_checks_walls_corners_and_attachment_times` |

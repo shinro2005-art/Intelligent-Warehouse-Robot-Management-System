@@ -1,4 +1,4 @@
-"""Experiment 1: compare the five search algorithms on identical instances.
+"""Experiment 1: compare the five classic search algorithms on identical instances.
 
     python -m experiments.run_search
 
@@ -13,12 +13,15 @@ from statistics import mean, median
 from typing import Any
 
 from warehouse.grid import GridMap
-from warehouse.search import ALGORITHMS, find_route
+from warehouse.search import find_route
 
 from .common import RESULTS_DIR, environment, markdown_table, write_csv
 from .instances import SEARCH_FILE
 
 REPEATS = 7
+#: The algorithms of the project brief. The Micromouse algorithms are
+#: compared on mazes in Experiment 3 (run_maze.py).
+ALGORITHMS = ("BFS", "DFS", "UCS", "Greedy", "A*")
 
 
 def run(instances: list[dict[str, Any]], repeats: int = REPEATS) -> list[dict]:

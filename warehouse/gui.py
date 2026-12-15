@@ -1,5 +1,4 @@
-"""Simulator window (Tkinter).
-
+"""
 The window edits the scenario as a plain JSON document. "Recompute plan" turns
 that document into a ``Scenario``, which validates it, and plans from scratch;
 no result is ever patched by hand.
@@ -20,7 +19,17 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 from .csp import METHODS, CSPResult, Status, solve
-from .grid import DEPOT, NORMAL, OBSTACLE, SLOW, Cell, GridMap, MapError
+from .grid import (
+    DEPOT,
+    NORMAL,
+    OBSTACLE,
+    SLOW,
+    STATION_COST,
+    Cell,
+    GridMap,
+    MapError,
+    wall,
+)
 from .gui_views import (
     BORDER,
     CARD,
@@ -37,15 +46,20 @@ from .gui_views import (
     WARN,
     InputsPanel,
     MapView,
+    Offset,
     TimetableView,
     robot_color,
 )
+from .maze import random_maze
+from .motion import ATTACHMENTS, AUTO, Movement
 from .planner import Plan, make_plan
+from .racing import Race, compare_attachments, race
 from .scenario import (
     DEFAULT_SCENARIO,
     SCENARIO_DIR,
     Scenario,
     ScenarioError,
+    expand_document,
     load_document,
     save_document,
 )
@@ -78,6 +92,8 @@ class App(tk.Tk):
         self.stale = False  # the input changed after the plan was computed
         self.simulation: Simulation | None = None
         self.route: SearchResult | None = None
+        self.race: Race | None = None  # shortest versus fastest route
+        self._wall_mode = True  # a drag adds walls (True) or removes them
         self.minute = 0.0
         self.playing = False
         self.show_simulation = False
@@ -171,6 +187,9 @@ class App(tk.Tk):
         self.scenario_box.pack(side="left", padx=6)
         ttk.Button(bar, text="Open...", command=self._open).pack(side="left")
         ttk.Button(bar, text="Save as...", command=self._save).pack(side="left", padx=6)
+        ttk.Button(bar, text="Random maze...", command=self._maze_dialog).pack(
+            side="left"
+        )
 
         self.recompute_button = ttk.Button(
             bar, text="Recompute plan", style="Go.TButton", command=self.recompute
@@ -199,9 +218,12 @@ class App(tk.Tk):
         self.task = tk.StringVar(self)
         self.direction = tk.StringVar(self, value="Outward")
         self.show_expanded = tk.BooleanVar(self, value=False)
+        self.show_shortest = tk.BooleanVar(self, value=False)
+        self.diagonal = tk.BooleanVar(self, value=False)
+        self.attachment = tk.StringVar(self, value="basic")
         boxes = []
         for text, variable, values, width in (
-            ("Algorithm", self.algorithm, list(ALGORITHMS), 8),
+            ("Algorithm", self.algorithm, list(ALGORITHMS), 10),
             ("Task", self.task, (), 6),
             ("Direction", self.direction, ("Outward", "Return"), 9),
         ):
@@ -221,12 +243,36 @@ class App(tk.Tk):
             command=self.view_route,
         ).pack(side="left")
 
+        row = ttk.Frame(card, style="Card.TFrame")
+        row.pack(fill="x", pady=(0, 6))
+        ttk.Label(row, text="Attachment", style="Card.TLabel").pack(side="left")
+        names = {AUTO: "Auto (fastest)"} | {k.id: k.name for k in ATTACHMENTS.values()}
+        self._kit_names = names
+        self.kit_box = ttk.Combobox(
+            row, values=list(names.values()), state="readonly", width=15
+        )
+        self.kit_box.bind("<<ComboboxSelected>>", lambda _: self._set_movement())
+        self.kit_box.pack(side="left", padx=(4, 12))
+        ttk.Checkbutton(
+            row,
+            text="Diagonal moves",
+            variable=self.diagonal,
+            style="Card.TCheckbutton",
+            command=self._set_movement,
+        ).pack(side="left", padx=(0, 12))
+        ttk.Checkbutton(
+            row,
+            text="Compare with shortest route",
+            variable=self.show_shortest,
+            style="Card.TCheckbutton",
+            command=self.draw_overlay,
+        ).pack(side="left")
+
         # Packed from the bottom so that the map gets the remaining space.
-        columns = ("Algorithm", "Moves", "Cost", "Expanded", "Time (ms)")
-        self.route_table = self._table(card, columns, len(ALGORITHMS))
-        self.route_table.pack(side="bottom", fill="x")
         self._build_playback(card)
-        self.route_text = ttk.Label(card, style="Route.TLabel")
+        self.route_text = ttk.Label(
+            card, style="Route.TLabel", wraplength=int(640 * self.scale)
+        )
         self.route_text.pack(side="bottom", anchor="w", pady=(6, 4))
         self._build_tools(card)
         self.map_view = MapView(card, self.paint)
@@ -238,14 +284,21 @@ class App(tk.Tk):
         row.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Label(row, text="Edit map", style="Card.TLabel").pack(side="left")
         self.tool = tk.StringVar(self, value="off")
+        self.weight = tk.StringVar(self, value="5")
         for text, value in (
             ("Off", "off"),
-            ("Normal", NORMAL),
-            ("Slow", SLOW),
+            ("Floor", NORMAL),
             ("Obstacle", OBSTACLE),
-            ("Depot", DEPOT),
-            ("Pickup", "pickup"),
+            ("Wall", "wall"),
+            ("Weight", "weight"),
         ):
+            ttk.Radiobutton(
+                row, text=text, value=value, variable=self.tool, style="Toolbutton"
+            ).pack(side="left", padx=2)
+        ttk.Spinbox(
+            row, textvariable=self.weight, from_=1, to=99, increment=1, width=3
+        ).pack(side="left", padx=(0, 6))
+        for text, value in (("Depot", DEPOT), ("Pickup", "pickup")):
             ttk.Radiobutton(
                 row, text=text, value=value, variable=self.tool, style="Toolbutton"
             ).pack(side="left", padx=2)
@@ -312,8 +365,26 @@ class App(tk.Tk):
                 tag, foreground=STATUS_COLORS[status], font=(FONT, 10, "bold")
             )
 
+        page = ttk.Frame(self.tabs, padding=10, style="Card.TFrame")
+        self.tabs.add(page, text="Route comparison")
+        ttk.Label(
+            page,
+            style="Muted.TLabel",
+            wraplength=int(560 * self.scale),
+            text="Every algorithm on the route shown on the left, with the same "
+            "attachment and moves. The last row is the route of minimum "
+            "distance; when it is slower than the fastest route, the fastest "
+            "route is longer but quicker (the Red Comet effect).",
+        ).pack(anchor="w")
+        columns = ("Algorithm", "Moves", "Distance", "Turns", "Time (min)",
+                   "Expanded", "Run (ms)")  # fmt: skip
+        self.route_table = self._table(page, columns, len(ALGORITHMS) + 1)
+        self.route_table.column("Algorithm", width=int(130 * self.scale))
+        self.route_table.pack(fill="x", pady=(8, 0))
+
         self.inputs = InputsPanel(self.tabs, self.input_changed)
         self.tabs.add(self.inputs, text="Slots, robots, tasks")
+        self._build_attachments()
 
         page = ttk.Frame(self.tabs, padding=10, style="Card.TFrame")
         self.tabs.add(page, text="Compare CSP methods")
@@ -329,6 +400,30 @@ class App(tk.Tk):
         columns = ("Method", "Status", "Calls", "Backtracks", "Checks", "Time (ms)")
         self.method_table = self._table(page, columns, len(METHODS))
         self.method_table.pack(fill="x")
+
+    def _build_attachments(self) -> None:
+        page = ttk.Frame(self.tabs, padding=10, style="Card.TFrame")
+        self.tabs.add(page, text="Attachments")
+        ttk.Label(
+            page,
+            style="Muted.TLabel",
+            wraplength=int(560 * self.scale),
+            text="Time of one move = turn time + length x weight ^ floor / speed. "
+            "Length 1 straight, 1.41 diagonal; setup once per route.",
+        ).pack(anchor="w")
+        columns = ("Attachment", "Speed", "Floor", "Turn/45", "Setup")
+        catalogue = self._table(page, columns, len(ATTACHMENTS))
+        for kit in ATTACHMENTS.values():
+            values = (kit.name, f"{kit.speed:g}", f"{kit.floor:g}",
+                      f"{kit.turn:g}", f"{kit.setup:g}")  # fmt: skip
+            catalogue.insert("", "end", values=values)
+        catalogue.pack(fill="x", pady=(6, 10))
+        ttk.Label(
+            page, text="Round trip (min) of each task", style="Head.TLabel"
+        ).pack(anchor="w")
+        columns = ("Task", *ATTACHMENTS, "Used")
+        self.kit_table = self._table(page, columns, 6)
+        self.kit_table.pack(fill="both", expand=True, pady=(6, 0))
 
     def _table(
         self, parent: tk.Misc, columns: tuple[str, ...], rows: int
@@ -354,8 +449,16 @@ class App(tk.Tk):
                 return
             path = DEFAULT_SCENARIO
             doc = load_document(path)
+        self.show_document(doc, Path(path).name)
+
+    def show_document(self, doc: dict[str, Any], name: str) -> None:
+        """Edit ``doc`` from now on; walls are kept as a list while editing."""
+        doc = expand_document(doc)
         self.doc = doc
-        self.scenario_box.set(Path(path).name)
+        self.scenario_box.set(name)
+        movement = doc.get("movement", {})
+        self.diagonal.set(movement.get("diagonal", False))
+        self.kit_box.set(self._kit_names.get(movement.get("attachment", "basic"), ""))
         self.task.set("")
         self.plan = None
         self.inputs.show(doc)
@@ -399,8 +502,36 @@ class App(tk.Tk):
         self.view_route()
         self._set_clock()
 
-    def paint(self, cell: Cell, dragging: bool) -> None:
+    def _maze_dialog(self) -> None:
+        MazeDialog(self, self.new_maze)
+
+    def new_maze(self, **options: Any) -> None:
+        """Generate a random maze and show it as a new, unsaved scenario."""
+        try:
+            doc = random_maze(**options)
+        except ValueError as error:
+            messagebox.showerror("Random maze", str(error))
+            return
+        self.show_document(doc, "(random maze)")
+
+    def _set_movement(self) -> None:
+        names = {name: key for key, name in self._kit_names.items()}
+        self.doc["movement"] = {
+            "diagonal": self.diagonal.get(),
+            "attachment": names.get(self.kit_box.get(), "basic"),
+        }
+        self.input_changed()
+
+    def paint(
+        self, cell: Cell, dragging: bool, offset: Offset = (0.5, 0.5)
+    ) -> None:
         tool = self.tool.get()
+        if tool == "wall":
+            self._paint_wall(cell, dragging, offset)
+            return
+        if tool == "weight":
+            self._paint_weight(cell)
+            return
         rows: list[str] = self.doc["map"]
         r, c = cell
         old = rows[r][c]
@@ -426,6 +557,53 @@ class App(tk.Tk):
         rows[r] = rows[r][:c] + symbol + rows[r][c + 1 :]
         self.input_changed()
 
+    def _paint_wall(self, cell: Cell, dragging: bool, offset: Offset) -> None:
+        """Toggle the wall on the cell edge nearest to the click."""
+        y, x = offset
+        side = min(((y, (-1, 0)), (1 - y, (1, 0)), (x, (0, -1)), (1 - x, (0, 1))))
+        other = (cell[0] + side[1][0], cell[1] + side[1][1])
+        rows = self.doc["map"]
+        if not (0 <= other[0] < len(rows) and 0 <= other[1] < len(rows[0])):
+            return
+        if dragging and min(y, 1 - y, x, 1 - x) > 0.25:
+            return  # dragging through the middle of a cell changes nothing
+        a, b = sorted((cell, other))
+        item = [*a, *b]
+        walls = self.doc.get("walls", [])
+        if not dragging:
+            self._wall_mode = item not in walls
+        if self._wall_mode and item not in walls:
+            walls = sorted([*walls, item])
+        elif not self._wall_mode and item in walls:
+            walls = [w for w in walls if w != item]
+        else:
+            return
+        if walls:
+            self.doc["walls"] = walls
+        else:
+            self.doc.pop("walls", None)
+        self.input_changed()
+
+    def _paint_weight(self, cell: Cell) -> None:
+        try:
+            weight = float(self.weight.get())
+            if not 0 < weight < float("inf"):
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Weight", "Enter a positive number, e.g. 5.")
+            return
+        weight = int(weight) if weight.is_integer() else weight
+        rows = self.doc["map"]
+        r, c = cell
+        if rows[r][c] == OBSTACLE:
+            return
+        weights = self.doc.setdefault(
+            "weights", [[None] * len(rows[0]) for _ in rows]
+        )
+        if weights[r][c] != weight:
+            weights[r][c] = weight
+            self.input_changed()
+
     # -- route view ----------------------------------------------------------
     def select_task(self, task_id: str) -> None:
         self.task.set(task_id)
@@ -443,32 +621,40 @@ class App(tk.Tk):
             self.pickup_label.set(NEW_PICKUP)
 
         self.route = None
+        self.race = None
         self.route_table.delete(*self.route_table.get_children())
         try:
-            results = self._run_algorithms()
-        except MapError as error:
+            results, back, movement = self._run_algorithms()
+        except (MapError, ValueError) as error:
             self.route_text.configure(text=str(error))
             self.draw_map()
             return
-        for name, result in results.items():
+        rows = list(results.values()) + [self.race.shortest]
+        for result in rows:
+            name = result.algorithm
             values = (
-                name,
+                "Shortest distance" if name == "Shortest" else name,
                 result.moves if result.found else "no path",
-                f"{result.cost:g}" if result.found else "-",
+                f"{result.distance:.2f}" if result.found else "-",
+                result.turns if result.found else "-",
+                f"{result.cost:.4g}" if result.found else "-",
                 result.expanded,
                 f"{result.runtime_ms:.3f}",
             )
             tags = ("selected",) if name == self.algorithm.get() else ()
             self.route_table.insert("", "end", values=values, tags=tags)
         self.route = results[self.algorithm.get()]
-        back = find_route(
-            self._grid(), self.route.goal, self.route.start, self.route.algorithm
-        )
+        kit = movement.attachment.name
         if self.route.found and back.found:
             text = (
-                f"{self.route.moves} moves  /  {self.route.cost:g} min one way"
-                f"  /  round trip {self.route.cost + back.cost:g} min"
+                f"{kit}: {self.route.cost:.4g} min one way, round trip "
+                f"{self.route.cost + back.cost:.4g} min"
             )
+            if self.race.longer_but_faster:
+                text += (
+                    f"  |  Red Comet: fastest route {self.race.extra_distance:.1f}"
+                    f" cells longer, {self.race.time_saved:.3g} min faster"
+                )
         else:
             text = "No path: this pickup cannot be reached"
         self.route_text.configure(text=text)
@@ -476,11 +662,23 @@ class App(tk.Tk):
 
     def _grid(self) -> GridMap:
         costs = self.doc.get("costs", {})
+        weights = self.doc.get("weights")
         return GridMap(
-            tuple(self.doc["map"]), costs.get("normal", 1), costs.get("slow", 5)
+            tuple(self.doc["map"]),
+            costs.get("normal", 1),
+            costs.get("slow", 5),
+            weights=None if weights is None else tuple(map(tuple, weights)),
+            walls=frozenset(
+                wall(tuple(w[:2]), tuple(w[2:])) for w in self.doc.get("walls", [])
+            ),
         )
 
-    def _run_algorithms(self) -> dict[str, SearchResult]:
+    def _run_algorithms(
+        self,
+    ) -> tuple[dict[str, SearchResult], SearchResult, Movement]:
+        """All algorithms on the selected route, the A* route back, and the
+        movement used. With ``auto`` the attachment with the fastest round
+        trip is used, as the planner does."""
         grid = self._grid()
         chosen = [t for t in self.doc["tasks"] if t["id"] == self.task.get()]
         if not chosen:
@@ -488,17 +686,52 @@ class App(tk.Tk):
         pickup = chosen[0]["pickup"]
         if pickup not in grid.pickups:
             raise MapError(f"Pickup {pickup} is not on the map")
+        if grid.depot is None:
+            raise MapError("There is no depot")
         ends = (grid.depot, grid.pickups[pickup])
         if self.direction.get() == "Return":
             ends = ends[::-1]
-        return {name: find_route(grid, *ends, name) for name in ALGORITHMS}
+        movement = self._movement(grid, *ends)
+        results = {name: find_route(grid, *ends, name, movement) for name in ALGORITHMS}
+        back = find_route(grid, *ends[::-1], "A*", movement)
+        self.race = race(grid, *ends, movement)
+        return results, back, movement
+
+    def _movement(self, grid: GridMap, start: Cell, goal: Cell) -> Movement:
+        setting = self.doc.get("movement", {})
+        diagonal = setting.get("diagonal", False)
+        kit = setting.get("attachment", "basic")
+        if kit == AUTO:
+            there = compare_attachments(grid, start, goal, diagonal)
+            back = compare_attachments(grid, goal, start, diagonal)
+            totals = {
+                k: there[k].cost + back[k].cost
+                for k in ATTACHMENTS
+                if there[k].found and back[k].found
+            }
+            kit = min(totals, key=totals.get) if totals else "basic"
+        return Movement(ATTACHMENTS[kit], diagonal)
+
+    def _cell_weights(self) -> list[list[float | None]]:
+        costs = self.doc.get("costs", {})
+        defaults = {NORMAL: costs.get("normal", 1), SLOW: costs.get("slow", 5)}
+        weights = self.doc.get("weights")
+        shown = []
+        for r, row in enumerate(self.doc["map"]):
+            line = []
+            for c, symbol in enumerate(row):
+                value = weights[r][c] if weights else None
+                if symbol == OBSTACLE:
+                    value = None
+                elif not isinstance(value, (int, float)) or isinstance(value, bool):
+                    value = defaults.get(symbol, STATION_COST)
+                line.append(value)
+            shown.append(line)
+        return shown
 
     def draw_map(self) -> None:
-        costs = self.doc.get("costs", {})
-        self.map_view.draw_map(
-            self.doc["map"],
-            {NORMAL: costs.get("normal", 1), SLOW: costs.get("slow", 5)},
-        )
+        walls = [(tuple(w[:2]), tuple(w[2:])) for w in self.doc.get("walls", [])]
+        self.map_view.draw_map(self.doc["map"], self._cell_weights(), walls)
         self.draw_overlay()
 
     def draw_overlay(self) -> None:
@@ -509,6 +742,9 @@ class App(tk.Tk):
         elif self.route is not None:
             if self.show_expanded.get():
                 self.map_view.draw_expanded(self.route.expanded_cells)
+            shortest = self.race.shortest if self.race is not None else None
+            if self.show_shortest.get() and shortest is not None and shortest.path:
+                self.map_view.draw_route(shortest.path, MUTED, 0.12, dashed=True)
             if self.route.path:
                 self.map_view.draw_route(self.route.path, ROUTE)
 
@@ -657,6 +893,7 @@ class App(tk.Tk):
     def show_plan(self, plan: Plan, revision: int) -> None:
         self.plan = plan
         self._show_details(plan)
+        self._show_attachments(plan)
         if revision != self._revision:  # edited while the solver was running
             self.input_changed()
             return
@@ -700,8 +937,9 @@ class App(tk.Tk):
         box.insert("end", "Round trips\n", "head")
         for task in plan.scenario.tasks:
             cost = plan.trips[task.id].cost
+            kit = plan.trips[task.id].attachment.name
             slots = ", ".join(map(str, plan.feasible_slots[task.id])) or "none"
-            trip = "unreachable" if cost is None else f"{cost:g} min"
+            trip = "unreachable" if cost is None else f"{cost:.4g} min ({kit})"
             box.insert("end", f"Task {task.id}: {trip}, feasible slots: {slots}\n")
         stats = plan.schedule.csp
         box.insert("end", "Search effort\n", "head")
@@ -711,6 +949,19 @@ class App(tk.Tk):
             f"{stats.checks:,} checks, {stats.runtime_ms:.2f} ms\n",
         )
         box.configure(state="disabled")
+
+    def _show_attachments(self, plan: Plan) -> None:
+        table = self.kit_table
+        table.delete(*table.get_children())
+        for task in plan.scenario.tasks:
+            trip = plan.trips[task.id]
+            times = [
+                "" if k not in trip.options
+                else "-" if trip.options[k] is None
+                else f"{trip.options[k]:.4g}"
+                for k in ATTACHMENTS
+            ]  # fmt: skip
+            table.insert("", "end", values=(task.id, *times, trip.attachment.id))
 
     def compare(self) -> None:
         if self.busy:
@@ -741,3 +992,68 @@ class App(tk.Tk):
                 f"{r.runtime_ms:,.2f}",
             )
             self.method_table.insert("", "end", values=values)
+
+
+class MazeDialog(tk.Toplevel):
+    """Settings for ``random_maze``."""
+
+    FIELDS = (
+        # key, label, default
+        ("size", "Size (cells per side)", "16"),
+        ("seed", "Seed", "1"),
+        ("openness", "Walls removed (0-1)", "0.15"),
+        ("obstacles", "Obstacle cells (0-1)", "0.03"),
+        ("low", "Lowest weight", "1"),
+        ("high", "Highest weight", "9"),
+        ("pickups", "Pickups", "5"),
+        ("robots", "Robots", "3"),
+        ("slots", "Slots", "3"),
+    )
+
+    def __init__(self, app: App, create: Callable[..., None]) -> None:
+        super().__init__(app, background=CARD, padx=16, pady=12)
+        self.title("Random maze")
+        self.transient(app)
+        self._create = create
+        self.values = {}
+        for i, (key, label, default) in enumerate(self.FIELDS):
+            ttk.Label(self, text=label, style="Card.TLabel").grid(
+                row=i, column=0, sticky="w", pady=2
+            )
+            self.values[key] = tk.StringVar(self, value=default)
+            ttk.Entry(self, textvariable=self.values[key], width=8).grid(
+                row=i, column=1, padx=(8, 0), pady=2
+            )
+        self.zones = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(
+            self,
+            text="Three floor zones (smooth, mixed, rough)",
+            variable=self.zones,
+            style="Card.TCheckbutton",
+        ).grid(row=len(self.FIELDS), column=0, columnspan=2, sticky="w", pady=6)
+        ttk.Button(self, text="Create", style="Go.TButton", command=self.ok).grid(
+            row=len(self.FIELDS) + 1, column=0, columnspan=2, pady=(6, 0)
+        )
+
+    def ok(self) -> None:
+        try:
+            v = {key: var.get().strip() for key, var in self.values.items()}
+            options = {
+                "size": int(v["size"]),
+                "seed": v["seed"],
+                "openness": float(v["openness"]),
+                "obstacles": float(v["obstacles"]),
+                "weights": (int(v["low"]), int(v["high"])),
+                "pickups": int(v["pickups"]),
+                "robots": int(v["robots"]),
+                "slots": int(v["slots"]),
+                "zones": self.zones.get(),
+            }
+        except ValueError:
+            messagebox.showerror("Random maze", "Please enter numbers.", parent=self)
+            return
+        if not 2 <= options["size"] <= 64:
+            messagebox.showerror("Random maze", "Size: 2 to 64.", parent=self)
+            return
+        self.destroy()
+        self._create(**options)

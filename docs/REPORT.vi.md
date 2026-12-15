@@ -78,6 +78,63 @@ Cả hai chiều của mỗi tác vụ được tính bằng A*. Tổng của ch
 trong các ràng buộc đơn. Ở đây chỉ cho phép thuật toán tối ưu chi phí: nếu dùng
 tuyến dài hơn cần thiết thì kết luận "bất khả thi" không còn là một chứng minh.
 
+### 2.4 Phần mở rộng Micromouse
+
+Trong cuộc thi Micromouse, một robot nhỏ phải tìm rồi chạy đua theo đường nhanh
+nhất tới tâm của mê cung 16 × 16 có tường mỏng giữa các ô. Phần mở rộng đưa bốn
+ý tưởng của cuộc thi vào nhà kho:
+
+- **Tường và trọng số.** Tường nằm trên cạnh ô và chặn bước đi theo cả hai
+  chiều; ô vật cản vẫn giữ nguyên. Mỗi ô có trọng số w > 0, là độ khó của mặt
+  sàn.
+- **Bước chéo** dài √2, chỉ được đi qua một khối 2 × 2 thông thoáng.
+- **Bộ gắn** làm thay đổi tốc độ di chuyển của robot:
+
+  | Bộ gắn | Tốc độ v | Số mũ mặt sàn k | Thời gian rẽ τ mỗi 45° | Khởi động s |
+  | --- | --- | --- | --- | --- |
+  | Không gắn gì | 1 | 1 | 0 | 0 |
+  | Bánh xe đua | 3,5 | 1,5 | 0,25 | 0 |
+  | Bánh xích | 1,4 | 0,25 | 0,1 | 0 |
+  | Bộ bay | 1 | 0 | 0,1 | 6 |
+  | Động cơ phản lực | 6 | 0,5 | 1 | 1 |
+
+  Các con số này là giả định minh họa, không phải số đo. Chúng thể hiện những
+  đánh đổi hợp lý: bánh xe đua nhanh trên sàn nhẵn nhưng chật vật trên sàn gồ
+  ghề, bánh xích hầu như không bị mặt sàn ảnh hưởng, bộ bay bỏ qua mặt sàn
+  nhưng phải cất cánh, còn phản lực rất nhanh nhưng đổi hướng chậm.
+- **Khúc rẽ.** Mỗi 45° rẽ tốn τ, nên một tuyến ít khúc rẽ có thể thắng dù dài
+  hơn. Đó là *hiệu ứng Red Comet*: theo các nguồn thứ cấp (Micromouse Online,
+  2017; Veritasium, 2023), tại cuộc thi All Japan Micromouse năm 2017, chú
+  chuột vô địch Red Comet đã chọn một tuyến dài hơn tuyến ngắn nhất khoảng
+  5,5 m, với những đoạn chéo dài thay cho nhiều khúc rẽ, và về đích trước.
+
+Bài toán tìm kiếm của mục 2.1 thay đổi như sau.
+
+| Thành phần | Định nghĩa |
+| --- | --- |
+| Trạng thái | (r, c, hướng); hướng là một trong 8 hướng, hoặc "không có" lúc xuất phát. Hướng chỉ được giữ khi τ > 0, nếu không trạng thái vẫn là (r, c) như trước. |
+| Actions(s) | Các hướng trong 4 (hoặc 8) hướng mà bước đi vẫn trong bản đồ, vào ô trống, không xuyên tường và, nếu là bước chéo, không cắt góc |
+| Chi phí hành động | τ × (số bước 45° giữa hướng cũ và hướng mới) + ℓ × w(s′)ᵏ / v, với ℓ = 1 hoặc √2 |
+| Chi phí đường đi | Tổng chi phí các hành động, cộng s nếu tuyến có ít nhất một bước |
+
+Khi không gắn gì, τ = s = 0, k = v = 1 và chi phí là w(s′), đúng mô hình của mục
+2.1, nên mọi kết quả trước đây không đổi.
+
+**Heuristic.** h(s) = d(s) × t_min, trong đó d là khoảng cách Manhattan (khi
+được đi chéo là khoảng cách octile max + (√2 − 1) × min) và t_min = w_minᵏ / v
+là thời gian nhanh nhất để đi qua một ô. Một bước làm d thay đổi nhiều nhất
+bằng độ dài ℓ của nó và tốn ít nhất ℓ × t_min, còn khúc rẽ chỉ làm chi phí tăng,
+nên h vẫn nhất quán. Thời gian khởi động chỉ trả một lần nên không đưa vào h.
+
+**Ngắn nhất so với nhanh nhất.** Tuyến *ngắn nhất* có quãng đường nhỏ nhất và,
+trong các tuyến dài bằng nhau, thời gian nhỏ nhất (tìm kiếm chi phí đều theo thứ
+tự từ điển). Tuyến *nhanh nhất* là tuyến của A*. Khi tuyến nhanh nhất có quãng
+đường dài hơn, hiệu ứng Red Comet xảy ra.
+
+**Chọn bộ gắn.** Với `"attachment": "auto"`, mỗi chuyến khứ hồi được lập với
+từng bộ gắn và bộ nhanh nhất được giữ lại. Bộ xếp lịch chỉ thấy thời gian kết
+quả, nên bài toán CSP của mục 2.2 không thay đổi.
+
 ## 3. Thuật toán
 
 ### 3.1 Tìm kiếm
@@ -173,6 +230,43 @@ bất khả thi được chứng minh. TIMEOUT là một kết quả riêng.
 - Trên 120 bài xếp lịch ngẫu nhiên, cả bốn phương pháp cho cùng trạng thái với
   phép liệt kê vét cạn.
 - Mọi lịch đều được kiểm tra bằng đoạn mã riêng, có tính lại chi phí tuyến đường.
+- Trên 60 bản đồ ngẫu nhiên có tường, với mọi bộ gắn và cả hai cách di chuyển,
+  UCS, A* và Flood Fill khớp với phép tính Dijkstra độc lập trên các trạng thái
+  (ô, hướng), và Explore không bao giờ rẻ hơn. Heuristic nhất quán trên mọi
+  cạnh của các không gian trạng thái này.
+
+### 3.4 Flood Fill và Explore
+
+Phép *loang* (flood fill) của Micromouse gán cho mỗi ô khoảng cách tới đích và
+để chú chuột luôn đi sang ô kề có giá trị thấp hơn. Khi có chi phí và hướng
+đi, đó là một lượt tìm kiếm chi phí đều đi ngược từ các trạng thái đích, trên
+các trạng thái đứng trước:
+
+```
+function FLOOD-FILL(problem)
+    value ← {g: 0 với mọi trạng thái đích g};  frontier ← hàng đợi ưu tiên chứa các trạng thái đích
+    while frontier không rỗng
+        s′ ← POP(frontier)                                    // giá trị nhỏ nhất trước
+        for each (s, a) với RESULT(s, a) = s′                 // các trạng thái đứng trước
+            if s chưa có giá trị hoặc value[s′] + c(s, a, s′) < value[s]
+                value[s] ← value[s′] + c(s, a, s′);  thêm s vào frontier
+    node ← start;  while node chưa là đích
+        node ← trạng thái kế tiếp s′ có value[s′] + c(node, a, s′) = value[node]
+    return đường đi
+```
+
+Thuật toán tối ưu như UCS, và các giá trị của nó dùng được cho mọi ô xuất phát,
+nhưng nó mở rộng toàn bộ phần mê cung tới được (trên các mê cung 16 × 16 của Thí
+nghiệm 3, trung bình 248 trạng thái so với 122 của A*).
+
+**Explore** là lượt dò đường của chú chuột thật, một bài toán tìm kiếm trực
+tuyến (mục 4.5). Robot biết trọng số mặt sàn nhưng không biết tường và vật cản.
+Nó giả sử mọi thứ chưa thấy đều thông (giả định không gian trống), loang trên
+niềm tin đó rồi đi xuống dốc. Ở mỗi ô nó cảm nhận tường của ô đó và bốn ô kề,
+cùng các vật cản xung quanh. Nếu điều mới thấy làm một giá trị không còn nhất
+quán, nó loang lại. Vì niềm tin lạc quan, robot luôn tới đích nếu đích tới
+được, nhưng quãng đường nó chạy, kể cả các đoạn quay lại, không tối ưu: bằng
+1,31 đến 1,69 lần chi phí tối ưu trên các mê cung của Thí nghiệm 3.
 
 ## 4. Thí nghiệm
 
@@ -412,6 +506,82 @@ Bảng 11. Thừa một tác vụ so với số chỗ (mỗi kích thước mộ
 | 9 | BT+MRV+FC | 1 bất khả thi | 69.281 | 109.600 | 547.912 | 559,16 |
 | 9 | BT+MRV+MAC | 1 bất khả thi | 28.961 | 69.280 | 1.481.880 | 1.246,69 |
 
+### 4.3 Thí nghiệm 3: mê cung Micromouse
+
+Có 54 mê cung được lưu: 2 kích thước (16 × 16 và 32 × 32) × 3 tỷ lệ tường bị gỡ
+khỏi một mê cung hoàn hảo (0%, 15%, 40%) × 3 loại mặt sàn (nhẵn, trọng số 1–2;
+hỗn hợp, 1–9; gồ ghề, 6–9) × 3 mê cung. Khoảng 3% số ô là vật cản. Depot ở góc
+dưới bên trái và điểm lấy hàng A cách ít nhất n bước. Khi gỡ 0%, giữa hai ô chỉ
+có đúng một hành lang; khi gỡ 40%, mê cung khá thông thoáng. Thời gian là trung
+vị của 3 lần chạy.
+
+Bảng 12. Bảy thuật toán, trung bình trên 27 mê cung cho mỗi nhóm dòng. *Mở
+rộng* đếm trạng thái: với phản lực là các cặp (ô, hướng). Với Explore, số này
+gồm mọi trạng thái của mọi lần loang, và chi phí là quãng đường robot thực sự đã
+chạy.
+
+| Kích thước, cách di chuyển | Thuật toán | Số bước | Chi phí (phút) | Chi phí / tối ưu | Mở rộng | Thời gian (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 16 × 16, không gắn gì, 4 hướng | BFS | 47,1 | 206,1 | 1,03 | 155 | 0,85 |
+| | DFS | 82,8 | 360,0 | 2,73 | 138 | 0,78 |
+| | UCS | 47,1 | 203,6 | 1,00 | 148 | 0,86 |
+| | Greedy | 49,3 | 213,4 | 1,11 | 61 | 0,36 |
+| | A* | 47,1 | 203,6 | 1,00 | 122 | 0,76 |
+| | Flood Fill | 47,1 | 203,6 | 1,00 | 248 | 1,75 |
+| | Explore | 58,2 | 245,2 | 1,33 | 8.621 | 56,96 |
+| 32 × 32, phản lực, 8 hướng | BFS | 136,1 | 212,8 | 1,12 | 1.595 | 20,96 |
+| | DFS | 559,1 | 1.025,2 | 20,68 | 1.365 | 18,19 |
+| | UCS | 138,5 | 207,9 | 1,00 | 1.514 | 21,11 |
+| | Greedy | 144,2 | 228,1 | 1,37 | 327 | 4,09 |
+| | A* | 138,5 | 207,9 | 1,00 | 1.412 | 19,68 |
+| | Flood Fill | 138,5 | 207,9 | 1,00 | 2.549 | 40,47 |
+| | Explore | 159,1 | 254,2 | 1,65 | 119.492 | 1.910,87 |
+
+Hai tổ hợp còn lại nằm trong
+[results/maze_summary.md](../results/maze_summary.md).
+
+Bảng 13. Tuyến nhanh nhất của từng bộ gắn khi được đi chéo, số phút trung bình
+trên 6 mê cung (cả hai kích thước). Cột *Thắng* đếm số mê cung mà mỗi bộ gắn
+nhanh nhất.
+
+| Mặt sàn | Tường bị gỡ | Không gắn | Bánh xe | Bánh xích | Bộ bay | Phản lực | Thắng |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| nhẵn | 0% | 312,8 | **178,9** | 189,2 | 240,8 | 302,7 | bánh xe 6 |
+| nhẵn | 15% | 64,9 | **34,8** | 40,6 | 57,5 | 56,3 | bánh xe 6 |
+| nhẵn | 40% | 38,8 | **18,6** | 23,3 | 35,5 | 21,4 | bánh xe 5, phản lực 1 |
+| hỗn hợp | 0% | 967,8 | 744,2 | **228,2** | 228,8 | 328,7 | bánh xích 5, bộ bay 1 |
+| hỗn hợp | 15% | 197,0 | 149,1 | **46,3** | 51,4 | 60,5 | bánh xích 6 |
+| hỗn hợp | 40% | 137,3 | 97,4 | 34,1 | 39,3 | **30,1** | phản lực 5, bánh xích 1 |
+| gồ ghề | 0% | 1.400,8 | 1.163,4 | 245,7 | **218,6** | 328,6 | bộ bay 6 |
+| gồ ghề | 15% | 424,1 | 350,1 | 72,8 | **68,9** | 85,9 | bánh xích 3, bộ bay 3 |
+| gồ ghề | 40% | 207,7 | 166,2 | 35,8 | 37,1 | **28,0** | phản lực 6 |
+
+![Tuyến nhanh nhất của từng bộ gắn](../results/maze_attachments.png)
+
+Bước chéo rút ngắn tuyến nhanh nhất trung bình từ 2,1% (không gắn gì) đến 3,8%
+(phản lực), và nhiều nhất tới 28,0% (phản lực). Số bước chéo được dùng ít, 1,2
+đến 1,7 bước mỗi tuyến, vì bước chéo cần một khối 2 × 2 thông thoáng.
+
+Bảng 14. Hiệu ứng Red Comet: tuyến ngắn nhất so với tuyến nhanh nhất trên cùng
+các mê cung nhưng mặt sàn đồng nhất (mọi trọng số bằng 1), được đi chéo, 18 mê
+cung mỗi dòng. Khi đó chỉ có khúc rẽ và bước chéo mới làm một tuyến dài hơn trở
+nên nhanh hơn.
+
+| Bộ gắn | Tường bị gỡ | Tuyến nhanh nhất dài hơn | Quãng đường thêm | Thời gian tiết kiệm | Bớt khúc rẽ |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Không gắn, bộ bay | mọi mức | 0/18 mỗi loại | – | – | – |
+| Bánh xe | 0% / 15% / 40% | 0 / 3 / 11 trên 18 | – / 2,7% / 6,0% | – / 2,2% / 6,7% | – / 4,0 / 5,0 |
+| Bánh xích | 0% / 15% / 40% | 0 / 0 / 1 trên 18 | – / – / 0,7% | – / – / 0,1% | – / – / −1,0 |
+| Phản lực | 0% / 15% / 40% | 0 / 6 / 11 trên 18 | – / 8,2% / 10,7% | – / 4,2% / 22,2% | – / 2,8 / 5,4 |
+
+![Tỷ lệ mê cung có tuyến nhanh nhất dài hơn](../results/maze_red_comet.png)
+
+Trong mê cung thiết kế tay `red_comet.json`, tuyến nhanh nhất tới A của phản lực
+dài 24,5 ô, rẽ 3 lần, có 6 bước chéo (10,65 phút); tuyến ngắn nhất dài 14 ô, rẽ
+13 lần (30,03 phút). Tuyến nhanh nhất dài hơn 75% và nhanh hơn 65%.
+
+![Mê cung Red Comet trong cửa sổ](images/red_comet.png)
+
 ## 5. Phân tích và thảo luận
 
 ### 5.1 Các thuật toán tìm kiếm
@@ -488,14 +658,47 @@ vị không tăng đều: các bài 5 robot lại thường dễ hơn các bài 
 "high", bài bất khả thi bị bác bỏ sau vài bước. Ở mức "low" và "medium",
 backtracking cơ bản cần hàng chục nghìn lời gọi, vì xung đột xuất hiện muộn.
 
-### 5.3 Khuyến nghị
+### 5.3 Mê cung và bộ gắn
+
+**Thuật toán.** Thứ hạng của Thí nghiệm 1 vẫn đúng trong mê cung: UCS, A* và
+Flood Fill tối ưu, A* mở rộng ít trạng thái nhất trong ba thuật toán này, còn
+Greedy nhanh nhất nhưng đắt hơn tối ưu tới 37%. Hành lang làm heuristic yếu đi,
+nên A* chỉ bớt được 7 đến 18% số trạng thái mở rộng so với UCS. DFS tệ hơn nhiều
+so với trên bản đồ thoáng (tới 20,7 lần tối ưu), vì nó đi theo mọi hành lang dài
+tới tận cùng. Flood Fill mở rộng gần gấp đôi A*. Đó là cái giá của việc có giá
+trị cho mọi ô xuất phát, thứ mà chuột thật dùng để đi tiếp từ bất kỳ vị trí nào.
+Explore phải trả giá vì không biết trước mê cung: tốn hơn tuyến tối ưu 31 đến
+69% thời gian, và phải loang nhiều lần. Kết quả của nó là lượt dò đường; sau
+lượt đó chuột thật đã biết mê cung và chạy đua theo tuyến tối ưu.
+
+**Bộ gắn.** Không bộ gắn nào thắng ở mọi nơi, nên việc chọn bộ gắn cho từng
+chuyến là đáng làm. Mặt sàn quyết định trước: bánh xe đua thắng trên sàn nhẵn,
+bánh xích trên sàn hỗn hợp, bộ bay trên sàn gồ ghề, vì khi trọng số lớn thì số
+mũ mặt sàn k quan trọng hơn tốc độ. Độ thông thoáng quyết định sau: khi gỡ 40%
+số tường, những đoạn thẳng và đoạn chéo dài giúp tốc độ của phản lực bù lại cho
+việc rẽ chậm, và nó thắng trên sàn hỗn hợp lẫn gồ ghề. Trong mê cung hoàn hảo
+(0%), phản lực không lần nào nhanh nhất. Kế hoạch cho `micromouse.json`, có ba
+vùng mặt sàn, dùng bánh xe, bánh xích và phản lực cho các tác vụ khác nhau.
+
+**Hiệu ứng Red Comet.** Hiệu ứng cần hai điều: rẽ phải tốn thời gian, và có chỗ
+để tránh khúc rẽ. Khi không gắn gì hoặc dùng bộ bay (thời gian rẽ nhỏ so với
+thời gian bay), tuyến ngắn nhất luôn cũng là tuyến nhanh nhất. Trong mê cung
+hoàn hảo chỉ có một tuyến, nên hiệu ứng không thể xảy ra. Trong mê cung thông
+thoáng, tuyến nhanh nhất dài hơn ở 61% số mê cung với cả bánh xe đua lẫn phản
+lực. Phản lực tiết kiệm 22% thời gian với quãng đường dài hơn 10,7% và bớt 5,4
+khúc rẽ, đúng kiểu đánh đổi được kể về Red Comet: một tuyến dài hơn, ít khúc rẽ
+hơn và có những đoạn chéo dài hơn.
+
+### 5.4 Khuyến nghị
 
 Mặc định, chương trình mô phỏng dùng A* và BT+MRV+FC. A* tối ưu và không mở rộng
 nhiều nút hơn UCS trên bản đồ nào trong số 120 bản đồ. BT+MRV+FC tốn ít chi phí
 trên bài dễ và tránh được hầu hết các lần tìm kiếm kéo dài. Nên chọn MAC khi có
-nhiều quy tắc trước sau.
+nhiều quy tắc trước sau. Trong mê cung, bộ lập kế hoạch nên chọn bộ gắn cho
+từng chuyến (`auto`): bộ tốt nhất phụ thuộc vào mặt sàn và độ thông thoáng, còn
+việc chọn chỉ tốn một lần tìm kiếm A* cho mỗi bộ gắn.
 
-### 5.4 Hạn chế
+### 5.5 Hạn chế
 
 - Các bài ngẫu nhiên không phải dữ liệu của kho thật. Với 5 bài cho mỗi thiết lập,
   trung vị chỉ cho thấy xu hướng chứ không phải quy luật chính xác. Số tác vụ và
@@ -511,6 +714,13 @@ nhiều quy tắc trước sau.
   buộc (mục 5.1.3).
 - Các robot có thể gặp nhau trong cùng một ô, vì tránh va chạm nằm ngoài phạm vi.
   Hệ thống thật sẽ cần tuyến đường phụ thuộc vào thời gian.
+- Giá trị của các bộ gắn là giả định để minh họa các đánh đổi, không phải số đo
+  của thiết bị thật. Robot được coi là xuất phát đã quay đúng hướng của bước đầu
+  tiên, và giữ một bộ gắn cho cả chuyến khứ hồi.
+- Bước chéo chỉ được đi qua khối 2 × 2 thông thoáng. Chuột Micromouse thật còn
+  chạy chéo qua các hành lang bậc thang, điều cần mô hình hình học mịn hơn ô
+  lưới, và nó tăng tốc, phanh thay vì chạy với vận tốc không đổi. Các số liệu về
+  Red Comet lấy từ nguồn thứ cấp.
 
 ## 6. Kết luận
 
@@ -519,9 +729,18 @@ Chi phí tuyến đường do A* tính quyết định những cặp (robot, khu
 dùng, rồi tìm kiếm quay lui tìm ra lịch hoặc chứng minh không có lịch nào. Các thí
 nghiệm xác nhận lý thuyết về tính tối ưu. Chúng cũng cho thấy lợi ích của heuristic
 phụ thuộc vào từng bài: A* mất phần lớn lợi thế khi ước lượng chi phí kém, còn MRV
-chỉ là chi phí thừa khi việc tìm kiếm không gặp ngõ cụt.
+chỉ là chi phí thừa khi việc tìm kiếm không gặp ngõ cụt. Phần mở rộng
+Micromouse cho thấy cùng bộ máy tìm kiếm đó xử lý được tường, khúc rẽ và bước
+chéo khi hướng đi trở thành một phần của trạng thái, và tuyến nhanh nhất có thể
+dài hơn hẳn tuyến ngắn nhất khi việc rẽ diễn ra chậm.
 
 ## Tài liệu tham khảo
 
 Russell, S. J., & Norvig, P. (2022). *Artificial Intelligence: A Modern Approach*
-(4th ed., Global Edition). Pearson. Chương 3 và 5.
+(4th ed., Global Edition). Pearson. Chương 3, 4 và 5.
+
+Micromouse Online. (2017, November 26). *Japan Micromouse 2017*.
+https://micromouseonline.com/2017/11/26/japan-micromouse-2017/
+
+Veritasium. (2023). *The Fastest Maze-Solving Competition On Earth* [Video].
+https://www.veritasium.com/videos/2023/6/6/the-fastest-maze-solving-competition-on-earth

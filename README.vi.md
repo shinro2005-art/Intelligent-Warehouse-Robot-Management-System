@@ -9,7 +9,17 @@ ràng buộc (CSP).
 ![Cửa sổ mô phỏng](docs/images/simulator.png)
 
 - **Tìm đường:** BFS, DFS, UCS, Greedy Best-First Search và A* trên bản đồ lưới
-  có vật cản và ô đi chậm.
+  có vật cản và ô đi chậm, thêm hai thuật toán của Micromouse là Flood Fill và
+  Explore (flood fill trong mê cung mà robot chỉ biết tường khi đi tới gần).
+- **Mê cung Micromouse:** tường mỏng giữa các ô (ô vật cản vẫn giữ), mỗi ô có
+  trọng số riêng, điểm lấy hàng ở bất kỳ đâu, bộ sinh mê cung ngẫu nhiên.
+- **Đi chéo và khúc rẽ:** robot được đi chéo khi không có tường hay góc vật
+  cản cản đường. Với bộ gắn bị chậm khi rẽ, hướng đi trở thành một phần của
+  trạng thái, nên tuyến nhanh nhất có thể dài hơn tuyến ngắn nhất, như chú chuột
+  Red Comet năm 2017.
+- **Bộ gắn thêm:** không gắn gì, bánh xe đua, bánh xích, bộ bay và động cơ phản
+  lực, mỗi loại có tốc độ, độ nhạy với mặt sàn, thời gian rẽ và thời gian khởi
+  động riêng. Bộ lập kế hoạch chọn loại nhanh nhất cho từng chuyến.
 - **Xếp lịch:** Backtracking, Backtracking + MRV, Backtracking + MRV + Forward
   Checking, và phần tùy chọn MAC dùng AC-3.
 - **Tích hợp:** bộ xếp lịch dùng thời gian khứ hồi do bộ tìm đường tính ra.
@@ -44,7 +54,10 @@ Chạy các lệnh sau trong thư mục dự án.
 | `python -m warehouse demo` | Chạy trình tự demo của đề bài ở dạng văn bản |
 | `python -m warehouse plan` | Lập kế hoạch cho ví dụ của đề bài |
 | `python -m warehouse plan data/scenarios/warehouse_large.json` | Lập kế hoạch cho kịch bản khác |
-| `python -m warehouse route --goal A` | So sánh năm thuật toán trên một tuyến đường |
+| `python -m warehouse route --goal A` | So sánh bảy thuật toán trên một tuyến đường |
+| `python -m warehouse race data/scenarios/red_comet.json --goal A` | Tuyến ngắn nhất so với tuyến nhanh nhất, và mọi bộ gắn |
+| `python -m warehouse plan data/scenarios/micromouse.json` | Lập kế hoạch trong mê cung; mỗi chuyến dùng bộ gắn nhanh nhất |
+| `python -m warehouse maze --size 16 --seed 5 -o my_maze.json` | Sinh một kịch bản mê cung ngẫu nhiên |
 | `python -m pytest` | Chạy toàn bộ kiểm thử |
 
 Lịch mong đợi của ví dụ trong đề bài:
@@ -61,10 +74,11 @@ R2     D (16 min)       C (8 min)        Idle
 ```
 python -m experiments.run_search
 python -m experiments.run_csp
+python -m experiments.run_maze
 python -m experiments.charts
 ```
 
-Lệnh đầu mất vài giây, lệnh thứ hai khoảng một phút. Các lệnh đọc dữ liệu đầu
+Lệnh đầu mất vài giây, lệnh thứ hai khoảng một phút, lệnh thứ ba vài phút. Các lệnh đọc dữ liệu đầu
 vào đã lưu trong `data/experiments/` và ghi kết quả vào `results/`. Số nút, số
 lời gọi và số lần quay lui luôn lặp lại đúng như cũ, trừ những lần chạy bị dừng
 vì hết giờ. Thời gian chạy phụ thuộc vào máy tính.
@@ -76,8 +90,11 @@ Lệnh `python -m experiments.instances` tạo lại dữ liệu đầu vào t�
 
 ```
 warehouse/      ứng dụng
-  grid.py         bản đồ, chi phí từng ô
-  search.py       Module 1: năm thuật toán tìm kiếm
+  grid.py         bản đồ, tường, trọng số ô, mê cung dạng ASCII
+  motion.py       bộ gắn, khúc rẽ và đi chéo: thời gian di chuyển
+  search.py       Module 1: năm thuật toán tìm kiếm, Flood Fill, Explore
+  racing.py       tuyến ngắn nhất so với tuyến nhanh nhất, bộ gắn tốt nhất
+  maze.py         bộ sinh mê cung ngẫu nhiên, mê cung Red Comet
   csp.py          bộ giải CSP tổng quát: backtracking, MRV, FC, MAC, AC-3
   scheduler.py    Module 2: bài toán xếp lịch ở dạng CSP
   planner.py      tích hợp hai module
@@ -85,7 +102,7 @@ warehouse/      ứng dụng
   simulation.py   vị trí robot theo thời gian
   scenario.py     đọc và kiểm tra dữ liệu JSON
   gui.py, gui_views.py, cli.py   giao diện người dùng
-experiments/    bộ sinh dữ liệu, hai thí nghiệm, biểu đồ
+experiments/    bộ sinh dữ liệu, ba thí nghiệm, biểu đồ
 data/           kịch bản mẫu và dữ liệu thí nghiệm
 results/        kết quả đo, bảng tóm tắt và biểu đồ
 tests/          kiểm thử tự động
@@ -104,11 +121,13 @@ docs/           tài liệu
 
 ## Phạm vi
 
-Thời gian bốc và dỡ hàng bằng 0, thời gian di chuyển là tất định. Tránh va chạm
+Thời gian bốc và dỡ hàng bằng 0, thời gian di chuyển là tất định. Tốc độ của
+các bộ gắn là giả định minh họa, không phải số đo thật. Tránh va chạm
 giữa các robot, điều khiển robot vật lý và lịch tối ưu toàn cục nằm ngoài phạm
 vi, đúng như đề bài.
 
 ## Tài liệu tham khảo
 
 Russell, S. J., & Norvig, P. (2022). *Artificial Intelligence: A Modern
-Approach* (4th ed., Global Edition). Pearson. Chương 3 và 5.
+Approach* (4th ed., Global Edition). Pearson. Chương 3, 4 (mục 4.5, tìm kiếm
+trực tuyến) và 5.

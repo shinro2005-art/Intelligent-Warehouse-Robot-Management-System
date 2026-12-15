@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .grid import GridMap, MapError
+from .grid import GridMap, MapError, draw_maze, parse_maze, wall
+from .motion import ATTACHMENTS, AUTO
 
 SCENARIO_DIR = Path(__file__).resolve().parent.parent / "data" / "scenarios"
 DEFAULT_SCENARIO = SCENARIO_DIR / "example.json"
@@ -46,6 +47,8 @@ class Scenario:
     slots: tuple[float, ...]  # duration in minutes; slot k is slots[k - 1]
     robots: tuple[Robot, ...]
     tasks: tuple[Task, ...]
+    diagonal: bool = False  # robots may move diagonally
+    attachment: str = "basic"  # attachment id, or "auto" = fastest per trip
 
     @property
     def slot_numbers(self) -> range:
@@ -66,24 +69,37 @@ class Scenario:
         _check_keys(
             doc,
             "The scenario",
-            required={"map", "slots", "robots", "tasks"},
-            optional={"name", "description", "costs"},
-        )
+            required={"slots", "robots", "tasks"},
+            optional={
+                "name", "description", "costs", "map", "maze", "walls",
+                "weights", "movement",
+            },
+        )  # fmt: skip
         costs = doc.get("costs", {})
         _check_keys(costs, "'costs'", optional={"normal", "slow"})
-        rows = doc["map"]
-        if not isinstance(rows, list) or not all(
-            isinstance(row, str) for row in rows
-        ):
-            raise ScenarioError("'map' must be a list of strings.")
+        rows, walls = _map_and_walls(doc)
+        weights = _weights(doc.get("weights"))
         try:
             grid = GridMap(
                 tuple(rows),
                 normal_cost=_number(costs.get("normal", 1), "Normal cost"),
                 slow_cost=_number(costs.get("slow", 5), "Slow cost"),
+                weights=weights,
+                walls=frozenset(walls),
             )
         except MapError as error:
             raise ScenarioError(f"Map: {error}") from error
+        movement = doc.get("movement", {})
+        _check_keys(movement, "'movement'", optional={"diagonal", "attachment"})
+        diagonal = movement.get("diagonal", False)
+        if not isinstance(diagonal, bool):
+            raise ScenarioError("'movement.diagonal' must be true or false.")
+        kit = movement.get("attachment", "basic")
+        if kit != AUTO and kit not in ATTACHMENTS:
+            raise ScenarioError(
+                f"Unknown attachment {kit!r}; choose from "
+                f"{', '.join([AUTO, *ATTACHMENTS])}."
+            )
         if grid.depot is None:
             raise ScenarioError("Map: there is no depot ('S').")
 
@@ -96,7 +112,7 @@ class Scenario:
         robots = cls._parse_robots(doc["robots"], len(slots))
         tasks = cls._parse_tasks(doc["tasks"], grid, robots, len(slots))
         name = doc.get("name", "Unnamed scenario")
-        return cls(str(name), grid, slots, robots, tasks)
+        return cls(str(name), grid, slots, robots, tasks, diagonal, kit)
 
     @staticmethod
     def _parse_robots(items: Any, n_slots: int) -> tuple[Robot, ...]:
@@ -178,6 +194,96 @@ class Scenario:
         return tuple(tasks)
 
 
+def _map_and_walls(doc: dict[str, Any]) -> tuple[list[str], set]:
+    """Cells and walls, from ``map`` (+ ``walls``) or from an ASCII ``maze``."""
+    if ("map" in doc) == ("maze" in doc):
+        raise ScenarioError("The scenario needs either 'map' or 'maze'.")
+    if "maze" in doc:
+        if "walls" in doc:
+            raise ScenarioError("A 'maze' already contains its walls.")
+        lines = doc["maze"]
+        if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+            raise ScenarioError("'maze' must be a list of strings.")
+        try:
+            return parse_maze(lines)
+        except MapError as error:
+            raise ScenarioError(f"Maze: {error}") from error
+    rows = doc["map"]
+    if not isinstance(rows, list) or not all(isinstance(row, str) for row in rows):
+        raise ScenarioError("'map' must be a list of strings.")
+    walls = set()
+    for item in _list(doc.get("walls", []), "'walls'"):
+        if (
+            not isinstance(item, list)
+            or len(item) != 4
+            or not all(isinstance(v, int) and not isinstance(v, bool) for v in item)
+        ):
+            raise ScenarioError(
+                f"Wall {item!r} must be [row, column, row, column] of two cells."
+            )
+        walls.add(wall(tuple(item[:2]), tuple(item[2:])))
+    return rows, walls
+
+
+def _weights(value: Any) -> tuple[tuple[Any, ...], ...] | None:
+    if value is None:
+        return None
+    rows = _list(value, "'weights'")
+    if not all(isinstance(row, list) for row in rows):
+        raise ScenarioError("'weights' must be a list of rows (lists of numbers).")
+    return tuple(tuple(row) for row in rows)
+
+
+def compact_document(doc: dict[str, Any]) -> dict[str, Any]:
+    """Store a map with walls as an ASCII maze, which is easier to read."""
+    walls = doc.get("walls")
+    if not walls or "map" not in doc:
+        return doc
+    maze = draw_maze(doc["map"], [(w[:2], w[2:]) for w in walls])
+    return {
+        ("maze" if key == "map" else key): (maze if key == "map" else value)
+        for key, value in doc.items()
+        if key != "walls"
+    }
+
+
+def expand_document(doc: dict[str, Any]) -> dict[str, Any]:
+    """Inverse of ``compact_document``: ``map`` plus a ``walls`` list."""
+    if "maze" not in doc:
+        return doc
+    rows, walls = _map_and_walls(doc)
+    doc = {k: v for k, v in doc.items() if k != "maze"}
+    doc["map"] = rows
+    doc["walls"] = sorted([*a, *b] for a, b in (sorted(w) for w in walls))
+    return doc
+
+
+def to_json(value: Any, indent: str = "") -> str:
+    """Readable JSON: short objects and rows of a matrix stay on one line."""
+    flat = json.dumps(value, ensure_ascii=False)
+    inner = indent + "  "
+    if isinstance(value, dict) and value:
+        if indent and len(flat) <= 72:
+            return flat
+        items = [f"{inner}{json.dumps(k)}: {to_json(v, inner)}" for k, v in value.items()]
+        return "{\n" + ",\n".join(items) + f"\n{indent}}}"
+    if isinstance(value, list) and value:
+        if all(_scalar(v) for v in value):
+            if len(flat) <= 72 or not all(isinstance(v, str) for v in value):
+                return flat
+            items = [json.dumps(v, ensure_ascii=False) for v in value]
+        elif all(isinstance(v, list) and all(map(_scalar, v)) for v in value):
+            items = [json.dumps(v, ensure_ascii=False) for v in value]
+        else:
+            items = [to_json(v, inner) for v in value]
+        return "[\n" + ",\n".join(inner + item for item in items) + f"\n{indent}]"
+    return flat
+
+
+def _scalar(value: Any) -> bool:
+    return not isinstance(value, (dict, list))
+
+
 def load_document(path: str | Path) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as file:
@@ -187,9 +293,8 @@ def load_document(path: str | Path) -> dict[str, Any]:
 
 
 def save_document(doc: dict[str, Any], path: str | Path) -> None:
-    with open(path, "w", encoding="utf-8") as file:
-        json.dump(doc, file, indent=2, ensure_ascii=False)
-        file.write("\n")
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(to_json(compact_document(doc)) + "\n")
 
 
 # -- field checks ------------------------------------------------------------

@@ -15,11 +15,12 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
 from warehouse.csp import METHODS
-from warehouse.search import ALGORITHMS
+from warehouse.motion import ATTACHMENTS
 
 from .common import RESULTS_DIR
-from .instances import SERIES, SIZES
+from .instances import FLOORS, OPENNESS, SERIES, SIZES
 from .run_csp import TIME_LIMIT
+from .run_search import ALGORITHMS
 
 COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac")
 INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
@@ -56,14 +57,17 @@ def save(figure: plt.Figure, name: str) -> None:
     print(name)
 
 
-def grouped_bars(ax, groups, series, value, label) -> None:
-    """``value(group, name)`` is drawn for every name in ``series``."""
+def grouped_bars(ax, groups, series, value, label, labelled=None) -> None:
+    """``value(group, name)`` is drawn for every name in ``series``. Only the
+    bars for which ``labelled(group, name)`` is true get a number."""
     width = 0.8 / len(series)
     for i, name in enumerate(series):
         xs = [g + (i - (len(series) - 1) / 2) * width for g in range(len(groups))]
         ys = [value(group, name) for group in groups]
         ax.bar(xs, ys, width * 0.88, color=COLORS[i], label=name)
-        for x, y in zip(xs, ys):
+        for group, x, y in zip(groups, xs, ys):
+            if labelled is not None and not labelled(group, name):
+                continue
             ax.annotate(
                 label(y), (x, y), (0, 2), textcoords="offset points",
                 ha="center", fontsize=7, color=MUTED,
@@ -173,6 +177,64 @@ def csp_chart() -> None:
     save(figure, "csp_time.png")
 
 
+def maze_charts() -> None:
+    rows = [r for r in read("maze_attachments.csv") if r["diagonal"] == "True"]
+    kits = list(ATTACHMENTS)
+    groups = [str(o) for o in OPENNESS]
+    figure, axes = plt.subplots(1, 3, figsize=(13, 4.2), sharey=True)
+    for ax, floor in zip(axes, FLOORS):
+
+        def minutes(openness: str, kit: str) -> float:
+            return mean(
+                float(r["cost"])
+                for r in rows
+                if r["floor"] == floor and r["openness"] == openness
+                and r["attachment"] == kit
+            )  # fmt: skip
+
+        def fastest(openness: str, kit: str) -> bool:
+            return minutes(openness, kit) == min(minutes(openness, k) for k in kits)
+
+        grouped_bars(ax, groups, kits, minutes, lambda y: f"{y:.0f}", fastest)
+        ax.set_yscale("log")
+        ax.set_xticks(range(len(groups)), [f"{float(o):.0%}" for o in groups])
+        ax.set_xlabel("Walls removed")
+        low, high = FLOORS[floor]
+        ax.set_title(f"{floor.capitalize()} floor (weights {low}-{high})")
+    axes[0].set_ylabel("Fastest route, mean minutes (log scale)")
+    figure.text(
+        0.99, 0.95, "Numbers: the fastest attachment of each group",
+        ha="right", fontsize=8, color=MUTED,
+    )  # fmt: skip
+    axes[0].legend(
+        [ATTACHMENTS[k].name for k in kits], ncols=5, loc="upper left",
+        bbox_to_anchor=(0, 1.22),
+    )  # fmt: skip
+    save(figure, "maze_attachments.png")
+
+    races = read("maze_races.csv")
+    figure, ax = plt.subplots(figsize=(7.5, 3.8))
+
+    def share(openness: str, kit: str) -> float:
+        group = [
+            r for r in races if r["openness"] == openness and r["attachment"] == kit
+        ]
+        return 100 * sum(r["longer_but_faster"] == "True" for r in group) / len(group)
+
+    grouped_bars(ax, groups, kits, share, lambda y: f"{y:.0f}%")
+    ax.set_xticks(
+        range(len(groups)), [f"{float(o):.0%} walls removed" for o in groups]
+    )
+    ax.set_ylim(0, 100)
+    ax.set_ylabel("Mazes where the fastest route is longer, %")
+    ax.legend(
+        [ATTACHMENTS[k].name for k in kits], ncols=5, loc="upper left",
+        bbox_to_anchor=(0, 1.15),
+    )  # fmt: skip
+    save(figure, "maze_red_comet.png")
+
+
 if __name__ == "__main__":
     search_charts()
     csp_chart()
+    maze_charts()

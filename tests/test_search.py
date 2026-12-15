@@ -8,6 +8,8 @@ from experiments.instances import component, random_rows, with_slow_cells
 from warehouse.grid import GridMap, MapError
 from warehouse.scenario import DEFAULT_SCENARIO, Scenario
 from warehouse.search import ALGORITHMS, RouteProblem, find_route
+
+CLASSIC = ("BFS", "DFS", "UCS", "Greedy", "A*")
 from warehouse.validator import path_cost, path_problem
 
 EXAMPLE = Scenario.load(DEFAULT_SCENARIO).grid
@@ -64,7 +66,10 @@ def test_unreachable_goal(algorithm):
     result = find_route(grid, (0, 0), (0, 3), algorithm)
     assert not result.found
     assert result.cost is None and result.moves is None
-    assert result.expanded == 4  # every reachable cell exactly once
+    if algorithm in CLASSIC:
+        assert result.expanded == 4  # every reachable cell exactly once
+    elif algorithm == "Flood Fill":
+        assert result.expanded == 1  # the flood cannot leave the goal
 
 
 @pytest.mark.parametrize("seed", range(150))
@@ -74,15 +79,19 @@ def test_against_oracles_on_random_maps(seed):
     cheapest = exact_costs(grid, start, grid.cost)[goal]
     shortest = exact_costs(grid, start, lambda cell: 1)[goal]
 
-    for result in results.values():
+    for name, result in results.items():
         assert result.found == (cheapest < float("inf"))
-        # No algorithm expands a cell twice (the A* heuristic is consistent).
-        assert len(set(result.expanded_cells)) == result.expanded
+        # No algorithm expands a cell twice (the A* heuristic is consistent);
+        # exploring floods the believed maze again and again.
+        if name != "Explore":
+            assert len(set(result.expanded_cells)) == result.expanded
         if result.found:
             assert path_problem(grid, result.path, start, goal) is None
             assert path_cost(grid, result.path) == result.cost
     if cheapest < float("inf"):
         assert results["UCS"].cost == results["A*"].cost == cheapest
+        assert results["Flood Fill"].cost == cheapest
+        assert results["Explore"].cost >= cheapest
         assert results["BFS"].moves == shortest
         # A* never expands a cell with f(n) > C* (Sec. 3.5.3).
         best = exact_costs(grid, start, grid.cost)

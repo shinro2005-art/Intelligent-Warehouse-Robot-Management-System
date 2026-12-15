@@ -11,11 +11,22 @@ from .csp import Status
 from .grid import DEPOT, NORMAL, OBSTACLE, SLOW, Cell
 from .planner import Plan
 
+Offset = tuple[float, float]  # position of a click inside its cell, 0 to 1
+
 NAVY, PAGE, CARD, BORDER = "#19334a", "#f0f4f8", "#ffffff", "#d5dfe8"
 INK, MUTED, FAINT = "#19334a", "#5e7183", "#a9b6c2"
 ROUTE, GOOD, BAD, WARN = "#1565ae", "#0f7b6c", "#b3261e", "#9a5b00"
 CELL_FILL = {NORMAL: CARD, SLOW: "#f2c879", OBSTACLE: "#526070", DEPOT: "#d8e7f7"}
 PICKUP_FILL = "#d8eee7"
+WALL = "#19334a"
+#: Floor colour by weight: from white (1) to amber (9 or more).
+FLOOR_LIGHT, FLOOR_DARK = (0xFF, 0xFF, 0xFF), (0xE8, 0xA3, 0x3D)
+
+
+def floor_fill(weight: float) -> str:
+    share = min(max((weight - 1) / 8, 0), 1)
+    rgb = (round(a + (b - a) * share) for a, b in zip(FLOOR_LIGHT, FLOOR_DARK))
+    return "#{:02x}{:02x}{:02x}".format(*rgb)
 STATUS_COLORS = {
     Status.FEASIBLE: GOOD,
     Status.INFEASIBLE: BAD,
@@ -44,7 +55,7 @@ class MapView(tk.Canvas):
     """Draws the map, a route and the robots; reports clicks on cells."""
 
     def __init__(
-        self, parent: tk.Misc, on_paint: Callable[[Cell, bool], None]
+        self, parent: tk.Misc, on_paint: Callable[[Cell, bool, Offset], None]
     ) -> None:
         super().__init__(parent, background=CARD, highlightthickness=0)
         self._on_paint = on_paint
@@ -57,16 +68,23 @@ class MapView(tk.Canvas):
         self.bind("<B1-Motion>", lambda e: self._paint(e, dragging=True))
 
     def _paint(self, event: tk.Event, dragging: bool) -> None:
-        column = int((event.x - self._origin[0]) // self._size)
-        row = int((event.y - self._origin[1]) // self._size)
+        x = (event.x - self._origin[0]) / self._size
+        y = (event.y - self._origin[1]) / self._size
+        row, column = int(y // 1), int(x // 1)
         if 0 <= row < len(self._rows) and 0 <= column < len(self._rows[0]):
-            self._on_paint((row, column), dragging)
+            self._on_paint((row, column), dragging, (y - row, x - column))
 
     def center(self, row: float, column: float) -> tuple[float, float]:
         x0, y0 = self._origin
         return x0 + (column + 0.5) * self._size, y0 + (row + 0.5) * self._size
 
-    def draw_map(self, rows: list[str], costs: dict[str, float]) -> None:
+    def draw_map(
+        self,
+        rows: list[str],
+        weights: list[list[float | None]],
+        walls: list[tuple[Cell, Cell]] = (),
+    ) -> None:
+        """``weights[r][c]`` is the weight shown in a cell (None: obstacle)."""
         self.delete("all")
         self._rows = rows
         width, height = self.winfo_width(), self.winfo_height()
@@ -79,12 +97,19 @@ class MapView(tk.Canvas):
         for r, row in enumerate(rows):
             for c, symbol in enumerate(row):
                 x, y = x0 + c * size, y0 + r * size
+                weight = weights[r][c]
+                if symbol in CELL_FILL and symbol != NORMAL and symbol != SLOW:
+                    fill = CELL_FILL[symbol]
+                elif symbol.isalpha():
+                    fill = PICKUP_FILL
+                else:
+                    fill = floor_fill(weight)
                 self.create_rectangle(
                     x + gap,
                     y + gap,
                     x + size - gap,
                     y + size - gap,
-                    fill=CELL_FILL.get(symbol, PICKUP_FILL),
+                    fill=fill,
                     outline=BORDER,
                 )
                 if symbol == OBSTACLE or size < 16:
@@ -93,7 +118,7 @@ class MapView(tk.Canvas):
                     text, color = symbol, INK
                     font = (FONT, -int(size * 0.26), "bold")
                 else:
-                    text, color = f"{costs[symbol]:g}", MUTED
+                    text, color = f"{weight:g}", MUTED
                     font = (FONT, -int(size * 0.2))
                 self.create_text(
                     x + size * 0.12 + gap,
@@ -103,6 +128,22 @@ class MapView(tk.Canvas):
                     fill=color,
                     font=font,
                 )
+        line = max(size * 0.07, 2)
+        for (r1, c1), (r2, c2) in walls:
+            if r1 == r2:  # side by side: a vertical wall
+                x = x0 + max(c1, c2) * size
+                points = (x, y0 + r1 * size, x, y0 + (r1 + 1) * size)
+            else:
+                y = y0 + max(r1, r2) * size
+                points = (x0 + c1 * size, y, x0 + (c1 + 1) * size, y)
+            self.create_line(
+                *points, fill=WALL, width=line, capstyle="projecting"
+            )
+        if walls:
+            self.create_rectangle(
+                x0, y0, x0 + n_columns * size, y0 + n_rows * size,
+                outline=WALL, width=line,
+            )  # fmt: skip
 
     def draw_expanded(self, cells: tuple[Cell, ...]) -> None:
         radius = max(self._size * 0.06, 1.5)
@@ -113,12 +154,18 @@ class MapView(tk.Canvas):
                 tags=OVERLAY,
             )
 
-    def draw_route(self, path: tuple[Cell, ...], color: str, shift: float = 0) -> None:
+    def draw_route(
+        self,
+        path: tuple[Cell, ...],
+        color: str,
+        shift: float = 0,
+        dashed: bool = False,
+    ) -> None:
         """``shift`` moves the line sideways so that shared aisles stay readable."""
         if len(path) < 2:
             return
         points = [self.center(r + shift, c + shift) for r, c in path]
-        width = max(self._size * 0.06, 2)
+        width = max(self._size * (0.04 if dashed else 0.06), 2)
         self.create_line(
             *points,
             fill=color,
@@ -126,6 +173,7 @@ class MapView(tk.Canvas):
             joinstyle="round",
             arrow="last",
             tags=OVERLAY,
+            dash=(6, 4) if dashed else (),
             arrowshape=(width * 3, width * 3.5, width * 1.6),
         )
 
@@ -232,11 +280,13 @@ class TimetableView(tk.Canvas):
                     fill=MUTED if stale else GOOD,
                     font=bold,
                 )
+                trip = plan.trips[task]
+                kit = "" if trip.attachment.id == "basic" else f", {trip.attachment.id}"
                 self.create_text(
                     x + unit / 2,
                     y + height * 0.68,
                     tags=tag,
-                    text=f"{plan.trips[task].cost:g} min",
+                    text=f"{trip.cost:.4g} min{kit}",
                     fill=MUTED,
                     font=plain,
                 )

@@ -10,10 +10,16 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+import math
+
 from .grid import Cell, GridMap
+from .motion import BASIC, Attachment
 from .scenario import Scenario
 
 Path = tuple[Cell, ...]
+#: Compass position of each move, in steps of 45 degrees (own copy).
+COMPASS = {(-1, 0): 0, (-1, 1): 1, (0, 1): 2, (1, 1): 3,
+           (1, 0): 4, (1, -1): 5, (0, -1): 6, (-1, -1): 7}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -26,20 +32,43 @@ class Check:
         return not self.problems
 
 
-def path_cost(grid: GridMap, path: Path) -> float:
-    """Cost of entering every cell after the first one."""
-    return sum(grid.cost(cell) for cell in path[1:])
+def path_cost(grid: GridMap, path: Path, kit: Attachment = BASIC) -> float:
+    """Minutes for the whole route: setup, turns and every cell entered."""
+    minutes = kit.setup if len(path) > 1 else 0.0
+    heading = None
+    for (r1, c1), (r2, c2) in zip(path, path[1:]):
+        move = (r2 - r1, c2 - c1)
+        if heading is not None:
+            angle = abs(COMPASS[move] - COMPASS[heading])
+            minutes += kit.turn * min(angle, 8 - angle)
+        length = math.sqrt(2) if move[0] and move[1] else 1.0
+        minutes += length * grid.cost((r2, c2)) ** kit.floor / kit.speed
+        heading = move
+    return minutes
 
 
-def path_problem(grid: GridMap, path: Path, start: Cell, goal: Cell) -> str | None:
+def path_problem(
+    grid: GridMap, path: Path, start: Cell, goal: Cell, diagonal: bool = False
+) -> str | None:
     if not path or path[0] != start or path[-1] != goal:
         return f"route does not lead from {start} to {goal}"
     for cell in path:
         if not grid.is_free(cell):
             return f"route enters blocked cell {cell}"
-    for (r1, c1), (r2, c2) in zip(path, path[1:]):
-        if abs(r1 - r2) + abs(c1 - c2) != 1:
-            return f"route jumps from {(r1, c1)} to {(r2, c2)}"
+    for a, b in zip(path, path[1:]):
+        (r1, c1), (r2, c2) = a, b
+        dr, dc = abs(r1 - r2), abs(c1 - c2)
+        if dr + dc == 1:
+            if grid.has_wall(a, b):
+                return f"route crosses the wall between {a} and {b}"
+        elif dr == dc == 1 and diagonal:
+            sides = ((r2, c1), (r1, c2))
+            if not all(grid.is_free(x) for x in sides):
+                return f"route cuts the corner of an obstacle from {a} to {b}"
+            if any(grid.has_wall(a, x) or grid.has_wall(x, b) for x in sides):
+                return f"route cuts the corner of a wall from {a} to {b}"
+        else:
+            return f"route jumps from {a} to {b}"
     return None
 
 
@@ -47,8 +76,11 @@ def validate(
     scenario: Scenario,
     routes: Mapping[str, tuple[Path, Path]],
     assignment: Mapping[str, tuple[str, int]],
+    attachments: Mapping[str, Attachment] | None = None,
 ) -> list[Check]:
+    """``attachments`` gives the attachment of each task (default: basic)."""
     grid = scenario.grid
+    attachments = attachments or {}
     robots = {r.id: r for r in scenario.robots}
     expected = {t.id for t in scenario.tasks}
 
@@ -82,16 +114,19 @@ def validate(
         found = [
             problem
             for problem in (
-                path_problem(grid, outward, grid.depot, pickup),
-                path_problem(grid, back, pickup, grid.depot),
+                path_problem(grid, outward, grid.depot, pickup, scenario.diagonal),
+                path_problem(grid, back, pickup, grid.depot, scenario.diagonal),
             )
             if problem
         ]
         if found:
             paths.extend(f"{task.id}: {problem}" for problem in found)
             continue
-        minutes = path_cost(grid, outward) + path_cost(grid, back)
-        if slot not in scenario.slot_numbers or minutes > scenario.duration(slot):
+        kit = attachments.get(task.id, BASIC)
+        minutes = path_cost(grid, outward, kit) + path_cost(grid, back, kit)
+        if slot not in scenario.slot_numbers or minutes > scenario.duration(
+            slot
+        ) + 1e-9:
             durations.append(f"{task.id} needs {minutes:g} min in slot {slot}")
 
     return [

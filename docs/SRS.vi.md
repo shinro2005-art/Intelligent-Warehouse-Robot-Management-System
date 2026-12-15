@@ -36,6 +36,11 @@ Ngoài phạm vi: tránh va chạm giữa nhiều robot, điều khiển robot v
 | Khả thi (feasible) | Có lịch thỏa mãn mọi ràng buộc và đã tìm thấy lịch đó |
 | Bất khả thi (infeasible) | Tìm kiếm đầy đủ đã chứng minh không có lịch nào như vậy |
 | Hết giờ (timeout) | Việc tìm kiếm bị dừng sớm, chưa chứng minh được gì |
+| Tường | Bức tường mỏng trên cạnh giữa hai ô kề nhau, như trong mê cung Micromouse |
+| Trọng số | Độ khó của mặt sàn một ô: số phút robot không gắn gì cần để đi vào ô đó |
+| Bộ gắn (attachment) | Thiết bị gắn thêm cho robot (bánh xe, bánh xích, bộ bay, phản lực) làm thay đổi tốc độ |
+| Hướng đi (heading) | Hướng của bước đi gần nhất; có ý nghĩa khi rẽ tốn thời gian |
+| Hiệu ứng Red Comet | Tuyến nhanh nhất dài hơn tuyến ngắn nhất (cuộc thi Micromouse năm 2017) |
 
 ### 1.4 Tài liệu tham khảo
 
@@ -83,9 +88,9 @@ tính lại.
 
 | Mã | Yêu cầu |
 | --- | --- |
-| FR-06 | Robot đi từng ô theo bốn hướng lên, xuống, trái, phải. Robot không đi vào vật cản và không ra ngoài bản đồ. |
-| FR-07 | Hệ thống cài đặt BFS, DFS, UCS, Greedy Best-First Search và A*. Trạng thái, hành động, trạng thái kế tiếp, kiểm tra đích và chi phí đường đi được suy ra từ bản đồ lưới. |
-| FR-08 | A* và Greedy dùng khoảng cách Manhattan nhân với chi phí nhỏ nhất của một bước. |
+| FR-06 | Robot đi từng ô theo bốn hướng lên, xuống, trái, phải. Robot không đi vào vật cản, không xuyên tường và không ra ngoài bản đồ. Bước chéo: FR-32. |
+| FR-07 | Hệ thống cài đặt BFS, DFS, UCS, Greedy Best-First Search và A* (Flood Fill và Explore: FR-35, 36). Trạng thái, hành động, trạng thái kế tiếp, kiểm tra đích và chi phí đường đi được suy ra từ bản đồ lưới. |
+| FR-08 | A* và Greedy dùng khoảng cách Manhattan (khoảng cách octile khi được đi chéo) nhân với chi phí nhỏ nhất của một bước. |
 | FR-09 | Đầu ra gồm tuyến đường hoặc "không có đường", số bước, tổng thời gian đi, số nút mở rộng và thời gian chạy. |
 | FR-10 | Mọi thuật toán xử lý đúng trường hợp điểm đầu trùng đích (0 bước, chi phí 0), đích không đến được và địa hình có trọng số. |
 | FR-11 | UCS và A* trả về cùng một chi phí tối ưu. BFS trả về tuyến ít bước nhất. |
@@ -111,7 +116,7 @@ tính lại.
 | FR-21 | Mọi lịch đều được kiểm tra bằng đoạn mã độc lập với bộ giải. |
 | FR-22 | Người dùng sửa được bản đồ, khung giờ, robot và tác vụ ngay trong cửa sổ rồi tính lại. Trước khi tính lại, lịch cũ được đánh dấu là đã lỗi thời. |
 | FR-23 | Bộ mô phỏng hiển thị từng chuyến khứ hồi trên bản đồ trong đúng khung giờ đã gán, có nút phát và thanh trượt thời gian. |
-| FR-24 | Cửa sổ so sánh năm thuật toán tìm kiếm trên tuyến đang chọn và các phương pháp CSP trên đầu vào hiện tại. |
+| FR-24 | Cửa sổ so sánh bảy thuật toán tìm kiếm trên tuyến đang chọn và các phương pháp CSP trên đầu vào hiện tại. |
 | FR-25 | Lập kế hoạch, so sánh tuyến đường và phần demo cũng chạy được bằng dòng lệnh. |
 
 ### 3.5 Thí nghiệm
@@ -121,6 +126,23 @@ tính lại.
 | FR-26 | Thí nghiệm 1 so sánh năm thuật toán trên cùng các bản đồ 10 × 10, 20 × 20 và 50 × 50, với chi phí đồng nhất và có trọng số, nhiều mật độ vật cản và cả đích không đến được. |
 | FR-27 | Thí nghiệm 2 so sánh các phương pháp CSP trên cùng các bài khả thi và bất khả thi, với số tác vụ, số robot và số ràng buộc tăng dần. |
 | FR-28 | Dữ liệu đầu vào được lưu trong dự án và tạo lại được từ các seed cố định. |
+
+### 3.6 Phần mở rộng Micromouse
+
+| ID | Yêu cầu |
+| --- | --- |
+| FR-29 | Ngoài ô vật cản, bản đồ có thể có tường mỏng giữa hai ô kề nhau. Cả hai đều bật tắt được trong cửa sổ. |
+| FR-30 | Mỗi ô có thể có trọng số dương riêng thay cho hai chi phí cố định của ô thường và ô chậm. |
+| FR-31 | Điểm lấy hàng đặt được ở bất kỳ ô trống nào. Bộ sinh tạo mê cung ngẫu nhiên (kích thước, seed, độ thông thoáng, vật cản, khoảng trọng số, vùng mặt sàn, số điểm lấy hàng, robot, khung giờ). |
+| FR-32 | Robot có thể được phép đi chéo. Bước chéo chỉ hợp lệ khi không chạm tường hay vật cản (không cắt góc). |
+| FR-33 | Có năm bộ gắn: không gắn gì, bánh xe đua, bánh xích, bộ bay và động cơ phản lực. Mỗi loại có tốc độ, độ nhạy với mặt sàn, thời gian rẽ và thời gian khởi động riêng. Khi không gắn gì, mô hình chi phí của FR-03 giữ nguyên. |
+| FR-34 | Khi rẽ tốn thời gian, hướng đi thuộc trạng thái tìm kiếm, và mọi thuật toán tối ưu trả về tuyến nhanh nhất có tính cả thời gian rẽ. |
+| FR-35 | Flood Fill tính chi phí còn lại tới đích của mọi trạng thái rồi đi theo nó từ điểm xuất phát. Thuật toán này tối ưu. |
+| FR-36 | Explore chạy flood fill trong mê cung mà robot chỉ biết tường và vật cản khi đứng cạnh chúng, và trả về quãng đường nó thực sự đã chạy. |
+| FR-37 | Với mọi tuyến, hệ thống so tuyến ngắn nhất (quãng đường nhỏ nhất) với tuyến nhanh nhất và cho biết tuyến nhanh nhất có dài hơn không (hiệu ứng Red Comet). |
+| FR-38 | Bộ lập kế hoạch có thể dùng một bộ gắn cho mọi chuyến hoặc chọn bộ gắn nhanh nhất cho từng chuyến, và báo thời gian khứ hồi với từng bộ gắn. |
+| FR-39 | Bộ kiểm tra độc lập kiểm tra thêm tường, quy tắc đi chéo và thời gian di chuyển theo bộ gắn đã chọn. |
+| FR-40 | Thí nghiệm 3 so sánh bảy thuật toán, các bộ gắn trong các môi trường khác nhau, tác dụng của bước chéo và tần suất của hiệu ứng Red Comet trên các mê cung đã lưu. |
 
 ## 4. Yêu cầu phi chức năng
 
@@ -165,6 +187,23 @@ tính lại.
 | `tasks[].eligible_robots` | Không bắt buộc; mặc định là mọi robot |
 | `tasks[].allowed_slots`, `earliest_slot`, `latest_slot` | Không bắt buộc; khung giờ phải thỏa mọi điều kiện đã ghi |
 | `tasks[].after` | Không bắt buộc; các tác vụ phải chạy ở khung giờ sớm hơn |
+| `walls` | Không bắt buộc; danh sách `[hàng, cột, hàng, cột]`, là hai ô ở hai bên một bức tường |
+| `maze` | Thay cho `map` và `walls`: bản đồ vẽ thành mê cung ASCII (xem bên dưới) |
+| `weights` | Không bắt buộc; mỗi hàng bản đồ một hàng số. `null` giữ chi phí theo ký hiệu; giá trị ở ô vật cản bị bỏ qua |
+| `movement.diagonal` | Không bắt buộc, mặc định `false`; cho phép đi chéo |
+| `movement.attachment` | Không bắt buộc, mặc định `basic`; `auto` hoặc một trong `basic`, `wheels`, `tracks`, `drone`, `jet` |
+
+Mê cung ASCII có 2 × số hàng + 1 dòng, mỗi dòng 4 × số cột + 1 ký tự. Mỗi ô
+rộng ba ký tự, ký hiệu nằm ở giữa (để trống là ô thường); `|` giữa hai ô và
+`---` dưới một ô là tường:
+
+```
++---+---+---+
+| S     | A |
++   +---+   +
+|     ~ | B |
++---+---+---+
+```
 
 ## 6. Kiểm thử chấp nhận
 
@@ -183,3 +222,11 @@ tính lại.
 | Bộ kiểm tra phát hiện được từng loại lỗi | FR-21 | `test_validator_finds_each_kind_of_error` |
 | Mỗi chuyến đi được mô phỏng đúng khung giờ | FR-23 | `test_simulated_trips_match_the_timetable`, `test_robot_positions` |
 | Dữ liệu thí nghiệm tái lập được | FR-28 | `test_stored_search_instances_are_reproducible`, `test_stored_csp_instances_have_the_expected_status` |
+| Tường, trọng số, mê cung ASCII | FR-29, 30 | `test_maze.py::test_walls_block_moves_but_not_the_other_way_round`, `test_ascii_maze_round_trip`, `test_weights_replace_the_symbol_costs` |
+| Mê cung sinh ra liên thông và tái lập được | FR-31 | `test_generated_mazes`, `test_stored_sample_scenarios_are_reproducible` |
+| Không cắt góc | FR-32 | `test_diagonal_moves_never_cut_a_corner` |
+| Tối ưu khi có khúc rẽ, bước chéo và bộ gắn | FR-33 đến 35 | `test_against_the_oracle_with_walls_turns_and_diagonals`, `test_heuristic_is_consistent_with_turns_and_diagonals` |
+| Dò đường trong mê cung chưa biết | FR-36 | `test_exploring_drives_into_dead_ends_the_flood_fill_avoids` |
+| Mê cung Red Comet | FR-37 | `test_red_comet_maze`, `test_cli_race_and_maze` |
+| Bộ gắn nhanh nhất cho từng chuyến | FR-38 | `test_auto_picks_the_fastest_attachment_per_trip`, `test_every_attachment_wins_somewhere` |
+| Kiểm tra tường, góc và thời gian | FR-39 | `test_validator_checks_walls_corners_and_attachment_times` |

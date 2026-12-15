@@ -79,6 +79,64 @@ Both trips of every task are computed with A*. Their sum is the duration used in
 the unary constraints. Only cost-optimal algorithms are allowed here: with a
 longer route, "infeasible" would not be a proof.
 
+### 2.4 Micromouse extension
+
+In the Micromouse contest a small robot finds and then races the fastest way to
+the centre of a 16 × 16 maze with thin walls between the cells. The extension
+brings four of its ideas into the warehouse:
+
+- **Walls and weights.** Walls lie on cell edges and block moves in both
+  directions; obstacle cells remain. Every cell has a weight w > 0, the
+  difficulty of its floor.
+- **Diagonal moves** of length √2, allowed only through an open 2 × 2 block.
+- **Attachments** that change how fast the robot moves:
+
+  | Attachment | Speed v | Floor exponent k | Turn time τ per 45° | Setup s |
+  | --- | --- | --- | --- | --- |
+  | No attachment | 1 | 1 | 0 | 0 |
+  | Racing wheels | 3.5 | 1.5 | 0.25 | 0 |
+  | Crawler tracks | 1.4 | 0.25 | 0.1 | 0 |
+  | Flight unit | 1 | 0 | 0.1 | 6 |
+  | Jet thrust | 6 | 0.5 | 1 | 1 |
+
+  These numbers are illustrative assumptions, not measurements. They encode
+  plausible trade-offs: wheels are fast on a smooth floor and suffer on a rough
+  one, tracks hardly notice the floor, a flight unit ignores it but needs to
+  take off, and a jet is very fast but slow to change direction.
+- **Turning.** Turning costs τ per 45°, so a route with fewer turns can win
+  although it is longer. This is the *Red Comet effect*: at the All Japan
+  Micromouse Contest 2017 the winning mouse, Red Comet, is reported to have
+  taken a route about 5.5 m longer than the shortest one, with long diagonal
+  runs instead of many turns, and to have reached the goal first (secondary
+  sources: Micromouse Online, 2017; Veritasium, 2023).
+
+The search problem of Sec. 2.1 changes as follows.
+
+| Component | Definition |
+| --- | --- |
+| State | (r, c, heading); the heading is one of 8 directions or "none" at the start. It is kept only if τ > 0, otherwise the state is (r, c) as before. |
+| Actions(s) | The 4 (or 8) directions whose move stays on the map, enters a free cell, crosses no wall and, if diagonal, cuts no corner |
+| Action cost | τ × (45° steps between the old and new heading) + ℓ × w(s′)ᵏ / v, with ℓ = 1 or √2 |
+| Path cost | Sum of the action costs, plus s if the route has at least one move |
+
+With no attachment τ = s = 0, k = v = 1 and the cost is w(s′), the model of
+Sec. 2.1, so all earlier results are unchanged.
+
+**Heuristic.** h(s) = d(s) × t_min, where d is the Manhattan distance (octile
+distance max + (√2 − 1) × min with diagonal moves) and t_min = w_minᵏ / v the
+quickest time to cross one cell. One move changes d by at most its length ℓ
+and costs at least ℓ × t_min, and a turn only adds cost, so h is still
+consistent. The setup time is paid once and is left out of h.
+
+**Shortest versus fastest.** The *shortest* route minimizes the distance and,
+among equal distances, the time (a lexicographic uniform-cost search). The
+*fastest* route is the A* route. When the fastest route has a larger distance,
+the Red Comet effect occurs.
+
+**Choosing an attachment.** With `"attachment": "auto"` every round trip is
+planned with each attachment and the quickest is kept. The scheduler only
+sees the resulting duration, so the CSP of Sec. 2.2 is unchanged.
+
 ## 3. Algorithms
 
 ### 3.1 Search
@@ -175,6 +233,44 @@ excluded and infeasibility is proved. TIMEOUT is a separate result.
 - On 120 random scheduling problems, all four methods give the same status as
   exhaustive enumeration.
 - Every timetable is checked by separate code that recomputes the route costs.
+- On 60 random maps with walls, every attachment and both movement settings,
+  UCS, A* and Flood Fill match an independent Dijkstra calculation over
+  (cell, heading) states, and Explore is never cheaper. The heuristic is
+  consistent on every edge of these state spaces.
+
+### 3.4 Flood Fill and Explore
+
+The Micromouse *flood fill* gives every cell its distance to the goal and lets
+the mouse always move to a lower neighbour. With costs and headings it is a
+uniform-cost search backwards from the goal states, over the predecessors of
+each state:
+
+```
+function FLOOD-FILL(problem)
+    value ← {g: 0 for every goal state g};  frontier ← priority queue with the goal states
+    while frontier is not empty
+        s′ ← POP(frontier)                                    // smallest value first
+        for each (s, a) with RESULT(s, a) = s′                // predecessors
+            if s has no value or value[s′] + c(s, a, s′) < value[s]
+                value[s] ← value[s′] + c(s, a, s′);  add s to frontier
+    node ← start;  while node is not a goal
+        node ← the successor s′ with value[s′] + c(node, a, s′) = value[node]
+    return the path
+```
+
+It is optimal, like UCS, and its values answer every start cell, but it
+expands the whole reachable maze (on the 16 × 16 mazes of Experiment 3, 248
+states on average against 122 for A*).
+
+**Explore** is the search run of a real mouse, an online search problem
+(Sec. 4.5). The robot knows the floor weights but not the walls and obstacles.
+It assumes that everything it has not seen is open (free-space assumption),
+floods this belief and moves downhill. In each cell it senses the walls of the
+cell and its four neighbours and the obstacles around it. If something new
+makes a value inconsistent, it floods again. Because the belief is optimistic,
+the robot reaches the goal whenever the goal is reachable, but the walk it
+drives, detours included, is not optimal: 1.31 to 1.69 times the optimal cost
+on the mazes of Experiment 3.
 
 ## 4. Experiments
 
@@ -415,6 +511,80 @@ Table 11. One task more than places (one instance per size).
 | 9 | BT+MRV+FC | 1 infeasible | 69,281 | 109,600 | 547,912 | 559.16 |
 | 9 | BT+MRV+MAC | 1 infeasible | 28,961 | 69,280 | 1,481,880 | 1,246.69 |
 
+### 4.3 Experiment 3: Micromouse mazes
+
+There are 54 stored mazes: 2 sizes (16 × 16 and 32 × 32) × 3 shares of walls
+removed from a perfect maze (0%, 15%, 40%) × 3 floors (smooth, weights 1–2;
+mixed, 1–9; rough, 6–9) × 3 mazes. About 3% of the cells are obstacles. The
+depot is in the bottom-left corner and pickup A at least n moves away. With 0%
+removed there is exactly one corridor between two cells; with 40% the maze is
+open. Times are the median of 3 runs.
+
+Table 12. The seven algorithms, mean of 27 mazes per row group. *Expanded*
+counts states: (cell, heading) pairs for the jet. For Explore it counts every
+state of every flood, and the cost is the walk the robot drove.
+
+| Size, movement | Algorithm | Moves | Cost (min) | Cost / optimal | Expanded | Time (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 16 × 16, basic, 4 directions | BFS | 47.1 | 206.1 | 1.03 | 155 | 0.85 |
+| | DFS | 82.8 | 360.0 | 2.73 | 138 | 0.78 |
+| | UCS | 47.1 | 203.6 | 1.00 | 148 | 0.86 |
+| | Greedy | 49.3 | 213.4 | 1.11 | 61 | 0.36 |
+| | A* | 47.1 | 203.6 | 1.00 | 122 | 0.76 |
+| | Flood Fill | 47.1 | 203.6 | 1.00 | 248 | 1.75 |
+| | Explore | 58.2 | 245.2 | 1.33 | 8,621 | 56.96 |
+| 32 × 32, jet, 8 directions | BFS | 136.1 | 212.8 | 1.12 | 1,595 | 20.96 |
+| | DFS | 559.1 | 1,025.2 | 20.68 | 1,365 | 18.19 |
+| | UCS | 138.5 | 207.9 | 1.00 | 1,514 | 21.11 |
+| | Greedy | 144.2 | 228.1 | 1.37 | 327 | 4.09 |
+| | A* | 138.5 | 207.9 | 1.00 | 1,412 | 19.68 |
+| | Flood Fill | 138.5 | 207.9 | 1.00 | 2,549 | 40.47 |
+| | Explore | 159.1 | 254.2 | 1.65 | 119,492 | 1,910.87 |
+
+The other two combinations are in
+[results/maze_summary.md](../results/maze_summary.md).
+
+Table 13. Fastest route of each attachment, diagonal moves on, mean minutes
+over 6 mazes (both sizes). *Wins* counts the mazes in which each attachment was
+the fastest.
+
+| Floor | Walls removed | None | Wheels | Tracks | Flight | Jet | Wins |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| smooth | 0% | 312.8 | **178.9** | 189.2 | 240.8 | 302.7 | wheels 6 |
+| smooth | 15% | 64.9 | **34.8** | 40.6 | 57.5 | 56.3 | wheels 6 |
+| smooth | 40% | 38.8 | **18.6** | 23.3 | 35.5 | 21.4 | wheels 5, jet 1 |
+| mixed | 0% | 967.8 | 744.2 | **228.2** | 228.8 | 328.7 | tracks 5, flight 1 |
+| mixed | 15% | 197.0 | 149.1 | **46.3** | 51.4 | 60.5 | tracks 6 |
+| mixed | 40% | 137.3 | 97.4 | 34.1 | 39.3 | **30.1** | jet 5, tracks 1 |
+| rough | 0% | 1,400.8 | 1,163.4 | 245.7 | **218.6** | 328.6 | flight 6 |
+| rough | 15% | 424.1 | 350.1 | 72.8 | **68.9** | 85.9 | tracks 3, flight 3 |
+| rough | 40% | 207.7 | 166.2 | 35.8 | 37.1 | **28.0** | jet 6 |
+
+![Fastest route per attachment](../results/maze_attachments.png)
+
+Diagonal moves shorten the fastest route by 2.1% (no attachment) to 3.8% (jet)
+on average, and by up to 28.0% (jet). Few are used, 1.2 to 1.7 per route,
+because a diagonal move needs an open 2 × 2 block.
+
+Table 14. Red Comet effect: shortest versus fastest route on the same mazes
+with a uniform floor (all weights 1), diagonal moves on, 18 mazes per row. Only
+turns and diagonal moves can then make a longer route faster.
+
+| Attachment | Walls removed | Fastest route is longer | Extra distance | Time saved | Fewer turns |
+| --- | --- | ---: | ---: | ---: | ---: |
+| None, flight unit | all | 0/18 each | – | – | – |
+| Wheels | 0% / 15% / 40% | 0 / 3 / 11 of 18 | – / 2.7% / 6.0% | – / 2.2% / 6.7% | – / 4.0 / 5.0 |
+| Tracks | 0% / 15% / 40% | 0 / 0 / 1 of 18 | – / – / 0.7% | – / – / 0.1% | – / – / −1.0 |
+| Jet | 0% / 15% / 40% | 0 / 6 / 11 of 18 | – / 8.2% / 10.7% | – / 4.2% / 22.2% | – / 2.8 / 5.4 |
+
+![Share of mazes in which the fastest route is longer](../results/maze_red_comet.png)
+
+In the hand-made `red_comet.json`, the jet's fastest route to A is 24.5 cells
+long with 3 turns and 6 diagonal moves (10.65 min); the shortest one is 14
+cells with 13 turns (30.03 min). It is 75% longer and 65% faster.
+
+![Red Comet maze in the window](images/red_comet.png)
+
 ## 5. Analysis and discussion
 
 ### 5.1 Search algorithms
@@ -496,14 +666,47 @@ tree: at the "high" level, infeasible instances are refuted after a few steps. A
 the "low" and "medium" levels, plain backtracking needs tens of thousands of
 calls, because conflicts appear late.
 
-### 5.3 Recommendation
+### 5.3 Mazes and attachments
+
+**Algorithms.** The ranking of Experiment 1 holds in mazes: UCS, A* and Flood
+Fill are optimal, A* expands the fewest states of the three, and Greedy is the
+fastest but up to 37% too expensive. Corridors make the heuristic weak, so A*
+saves only 7 to 18% of the expansions of UCS. DFS is far worse than on open
+maps (up to 20.7 times the optimum), because it follows every long corridor
+to its end. Flood Fill expands about twice as many states as A*. This is the
+price of values for every start cell, which a real mouse uses to recover from
+any position. Explore pays for not knowing the maze: 31 to 69% more time than
+the optimal route, and many floods. Its result is the search run, after which
+a real mouse knows the maze and races the optimal route.
+
+**Attachments.** No attachment wins everywhere, so the choice is worth making
+per trip. The floor decides first: wheels win on a smooth floor, tracks on a
+mixed one, the flight unit on a rough one, because the floor exponent k matters
+more than the speed when weights are large. Openness decides second: with 40%
+of the walls removed, long straight and diagonal runs let the jet's speed pay
+for its slow turns, and it wins on mixed and rough floors. In a perfect maze
+(0%) the jet is never the fastest. The planner of `micromouse.json`, which has
+three floor zones, uses wheels, tracks and the jet for different tasks.
+
+**Red Comet effect.** The effect needs two things: time spent in turns and room
+to avoid them. With no attachment or the flight unit (little turning time
+compared with the flight) the shortest route was always also the fastest. In
+perfect mazes there is only one route, so the effect cannot occur. In open
+mazes the fastest route was longer in 61% of the mazes for both wheels and the
+jet. The jet saved 22% of the time with 10.7% more distance and 5.4 fewer
+turns, which is the trade-off reported for Red Comet: a longer route with
+fewer turns and longer diagonals.
+
+### 5.4 Recommendation
 
 The simulator uses A* and BT+MRV+FC by default. A* is optimal and expanded no
 more nodes than UCS on any of the 120 maps. BT+MRV+FC costs little on easy
 instances and avoids most long searches. MAC is worth selecting when there are
-many precedence rules.
+many precedence rules. In mazes, the planner should choose the attachment
+per trip (`auto`): the best one depends on the floor and the openness, and the
+choice costs only one A* search per attachment.
 
-### 5.4 Limitations
+### 5.5 Limitations
 
 - The random instances are not data from a real warehouse. With 5 instances per
   setting, the medians show tendencies, not exact laws. The number of tasks and
@@ -518,6 +721,13 @@ many precedence rules.
   the total travel time would be a constrained optimization problem (Sec. 5.1.3).
 - Robots may meet in the same cell, because collision avoidance is outside the
   scope. A real system would need time-dependent routes.
+- The attachment values are assumptions chosen to show trade-offs, not
+  measurements of real equipment. A robot is assumed to start every route
+  facing its first move, and to keep one attachment for a whole round trip.
+- Diagonal moves are only allowed across open 2 × 2 blocks. A real Micromouse
+  also runs diagonally through staircase corridors, which needs a finer
+  geometry than cells, and it accelerates and brakes instead of moving at a
+  constant speed. The Red Comet figures come from secondary sources.
 
 ## 6. Conclusion
 
@@ -526,9 +736,18 @@ computed by A* determine which (robot, slot) pairs are possible, and backtrackin
 search finds a timetable or proves that none exists. The experiments confirm the
 theory on optimality. They also show that the benefit of a heuristic depends on
 the instance: A* loses much of its advantage when the cost estimate is poor, and
-MRV is only overhead when the search meets no dead ends.
+MRV is only overhead when the search meets no dead ends. The Micromouse
+extension shows that the same search machinery handles walls, turning and
+diagonal moves once the heading is part of the state, and that the fastest
+route can be clearly longer than the shortest one when turning is slow.
 
 ## Reference
 
 Russell, S. J., & Norvig, P. (2022). *Artificial Intelligence: A Modern Approach*
-(4th ed., Global Edition). Pearson. Chapters 3 and 5.
+(4th ed., Global Edition). Pearson. Chapters 3, 4 and 5.
+
+Micromouse Online. (2017, November 26). *Japan Micromouse 2017*.
+https://micromouseonline.com/2017/11/26/japan-micromouse-2017/
+
+Veritasium. (2023). *The Fastest Maze-Solving Competition On Earth* [Video].
+https://www.veritasium.com/videos/2023/6/6/the-fastest-maze-solving-competition-on-earth

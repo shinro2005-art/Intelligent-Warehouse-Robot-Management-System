@@ -17,12 +17,20 @@ from typing import Any
 
 from warehouse.csp import Status
 from warehouse.grid import MOVES, NORMAL, OBSTACLE, SLOW, Cell
+from warehouse.maze import random_maze
 from warehouse.planner import make_plan
-from warehouse.scenario import Scenario
+from warehouse.scenario import Scenario, compact_document
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "experiments"
 SEARCH_FILE = DATA_DIR / "search_instances.json"
 CSP_FILE = DATA_DIR / "csp_instances.json"
+MAZE_FILE = DATA_DIR / "maze_instances.json"
+
+# Experiment 3: Micromouse-style mazes
+MAZE_SIZES = (16, 32)  # classic and half-size Micromouse
+OPENNESS = (0.0, 0.15, 0.4)  # share of walls removed after carving
+FLOORS = {"smooth": (1, 2), "mixed": (1, 9), "rough": (6, 9)}
+MAZES_PER_SETTING = 3
 
 # Experiment 1
 SIZES = (10, 20, 50)
@@ -266,6 +274,41 @@ def random_scenario(
     }
 
 
+# -- Experiment 3 --------------------------------------------------------------
+def maze_instances() -> list[dict[str, Any]]:
+    return [
+        maze_instance(size, openness, floor, number)
+        for size in MAZE_SIZES
+        for openness in OPENNESS
+        for floor in FLOORS
+        for number in range(MAZES_PER_SETTING)
+    ]
+
+
+def maze_instance(size: int, openness: float, floor: str, number: int) -> dict[str, Any]:
+    """A maze with the depot in a corner and one pickup at least ``size``
+    moves away (Manhattan distance), so that no route is trivial."""
+    name = f"maze{size}-open{round(openness * 100)}-{floor}-{number}"
+    for attempt in range(100):
+        doc = random_maze(
+            size, seed=f"{name}-{attempt}", openness=openness, obstacles=0.03,
+            weights=FLOORS[floor], pickups=1, robots=1, slots=1,
+        )  # fmt: skip
+        grid = Scenario.from_dict(doc).grid
+        (r, c), (r0, c0) = grid.pickups["A"], grid.depot
+        if abs(r - r0) + abs(c - c0) >= size:
+            break
+    compact = compact_document(doc)
+    return {
+        "id": name,
+        "size": size,
+        "openness": openness,
+        "floor": floor,
+        "maze": compact["maze"],
+        "weights": compact["weights"],
+    }
+
+
 def write(path: Path, instances: list[dict[str, Any]]) -> None:
     """One instance per line keeps the file readable and small."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -277,3 +320,4 @@ def write(path: Path, instances: list[dict[str, Any]]) -> None:
 if __name__ == "__main__":
     write(SEARCH_FILE, search_instances())
     write(CSP_FILE, csp_instances())
+    write(MAZE_FILE, maze_instances())
