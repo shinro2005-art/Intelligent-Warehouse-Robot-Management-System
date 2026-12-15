@@ -30,6 +30,13 @@ schedules their pickup tasks as a constraint satisfaction problem (CSP).
 
 All search and CSP algorithms are implemented in this repository.
 
+![Simulation running on a random maze](docs/images/random_maze.png)
+
+*Simulation on a random 16 × 16 maze (**Random maze...**, seed 7, 25% of the
+walls removed, three floor zones, diagonal moves, Auto attachment). Three
+robots are on their way in slot 1; the timetable shows which attachment each
+trip uses, the jet or crawler tracks, whichever is quicker for that task.*
+
 ## Requirements
 
 Python 3.10 or newer with Tkinter, which the standard Windows and macOS
@@ -125,8 +132,32 @@ speeds of the attachments are illustrative assumptions, not measured values.
 Collision avoidance between robots, control of physical robots and globally
 optimal schedules are outside the scope, as in the project brief.
 
-## Reference
+## References
 
 Russell, S. J., & Norvig, P. (2022). *Artificial Intelligence: A Modern
 Approach* (4th ed., Global Edition). Pearson. Chapters 3, 4 (Sec. 4.5, online
 search) and 5.
+
+### Micromouse
+
+The rules of the maze, the flood fill and its modified form used in contests,
+and the 2017 race of Red Comet. The Red Comet figures come from secondary
+sources (Micromouse Online, Veritasium).
+
+Law, G. (2013). Quantitative comparison of flood fill and modified flood fill
+algorithms. *International Journal of Computer Theory and Engineering, 5*(3),
+503–508. https://marsuniversity.github.io/ece387/FloodFill.pdf
+
+IEEE Region 1. (2016). *Micromouse competition guideline*.
+https://ewh.ieee.org/reg/1/sac/assets/Documents/2016/2016-R1-Micromouse-Guideline.pdf
+
+IEEE at UC Irvine. *Micromouse: flood fill*.
+https://ieee.ics.uci.edu/micromouse/floodfill.html
+
+Micromouse Online. (2017, November 26). *Japan Micromouse 2017*.
+https://micromouseonline.com/2017/11/26/japan-micromouse-2017/
+
+Veritasium. (2023). *The fastest maze-solving competition on Earth* [Video].
+https://www.veritasium.com/videos/2023/6/6/the-fastest-maze-solving-competition-on-earth
+
+Wikipedia. *Micromouse*. https://en.wikipedia.org/wiki/Micromouse

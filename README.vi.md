@@ -31,6 +31,13 @@ ràng buộc (CSP).
 
 Mọi thuật toán tìm kiếm và CSP đều được tự cài đặt trong dự án này.
 
+![Mô phỏng đang chạy trên một mê cung ngẫu nhiên](docs/images/random_maze.png)
+
+*Mô phỏng trên mê cung ngẫu nhiên 16 × 16 (**Random maze...**, seed 7, gỡ 25%
+số tường, ba vùng mặt sàn, cho phép đi chéo, bộ gắn Auto). Ba robot đang chạy
+trong khung giờ 1; bảng lịch cho biết mỗi chuyến dùng bộ gắn nào, phản lực hay
+bánh xích, tùy bộ nào nhanh hơn cho tác vụ đó.*
+
 ## Yêu cầu
 
 Python 3.10 trở lên, có Tkinter. Bộ cài Python chuẩn trên Windows và macOS đã
@@ -131,3 +138,27 @@ vi, đúng như đề bài.
 Russell, S. J., & Norvig, P. (2022). *Artificial Intelligence: A Modern
 Approach* (4th ed., Global Edition). Pearson. Chương 3, 4 (mục 4.5, tìm kiếm
 trực tuyến) và 5.
+
+### Micromouse
+
+Luật mê cung, thuật toán flood fill và dạng cải tiến được dùng trong các cuộc
+thi, và cuộc đua năm 2017 của Red Comet. Các số liệu về Red Comet lấy từ nguồn
+thứ cấp (Micromouse Online, Veritasium).
+
+Law, G. (2013). Quantitative comparison of flood fill and modified flood fill
+algorithms. *International Journal of Computer Theory and Engineering, 5*(3),
+503–508. https://marsuniversity.github.io/ece387/FloodFill.pdf
+
+IEEE Region 1. (2016). *Micromouse competition guideline*.
+https://ewh.ieee.org/reg/1/sac/assets/Documents/2016/2016-R1-Micromouse-Guideline.pdf
+
+IEEE at UC Irvine. *Micromouse: flood fill*.
+https://ieee.ics.uci.edu/micromouse/floodfill.html
+
+Micromouse Online. (2017, November 26). *Japan Micromouse 2017*.
+https://micromouseonline.com/2017/11/26/japan-micromouse-2017/
+
+Veritasium. (2023). *The fastest maze-solving competition on Earth* [Video].
+https://www.veritasium.com/videos/2023/6/6/the-fastest-maze-solving-competition-on-earth
+
+Wikipedia. *Micromouse*. https://en.wikipedia.org/wiki/Micromouse
