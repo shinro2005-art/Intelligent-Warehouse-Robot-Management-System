@@ -6,11 +6,17 @@
 scheduling using AI search algorithms**
 
 Group 3 - Members: 
+
 Dinh Nhat Minh - 1701704
+
 Nguyen Quang Trung - 1701801
+
 Nguyen Minh Viet - 1701809
+
 Do Quoc Dat - 1701705
+
 Do Tuan Phương - 1701727
+
 Bui Xuan Thai - 1701731 
 
 ## 1. Introduction

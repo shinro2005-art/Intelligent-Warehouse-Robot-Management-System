@@ -6,11 +6,17 @@
 các thuật toán tìm kiếm của AI**
 
 Nhóm 3 - Thành viên: 
+
 Đinh Nhật Minh - 1701704
+
 Nguyễn Quang Trung - 1701801
+
 Nguyễn Minh Việt - 1701809
+
 Đỗ Quốc Đạt - 1701705
+
 Đỗ Tuấn Phương - 1701727
+
 Bùi Xuân Thái - 1701731 
 
 ## 1. Giới thiệu
